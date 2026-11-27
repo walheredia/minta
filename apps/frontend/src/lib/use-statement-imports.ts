@@ -2,12 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { apiFetch } from "@/lib/api-client"
+import { prepareStatementFiles } from "@/lib/statement-files"
 import { STATUS_POLL_INTERVAL_MS, type StatementImport } from "@/lib/statement-imports"
 
 const ACTIVE_IMPORTS_URL = "/api/statement-imports?active=true"
 const NOTE_SEEN_KEY = "minta:statement-import-note-seen"
 
-export const NOT_A_PDF_MESSAGE = "Por ahora podés importar resúmenes en PDF."
 const UPLOAD_FAILED_MESSAGE = "No pudimos subir el resumen. Probá otra vez."
 const PASSWORD_FAILED_MESSAGE = "No pudimos abrir el PDF. Probá otra vez."
 const OFFLINE_MESSAGE = "Sin conexión con el servidor. Revisá tu internet y probá otra vez."
@@ -37,10 +37,6 @@ function markNoteSeen() {
 function subscribeToNote(listener: () => void) {
   noteListeners.add(listener)
   return () => noteListeners.delete(listener)
-}
-
-function isPdf(file: File): boolean {
-  return file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")
 }
 
 async function errorMessageOf(response: Response, fallback = UPLOAD_FAILED_MESSAGE): Promise<string> {
@@ -112,18 +108,19 @@ export function useStatementImports({
     return () => window.clearInterval(timer)
   }, [anyProcessing, pollIntervalMs, refresh])
 
-  async function upload(files: File[]) {
-    if (files.length === 0) return
-    if (!files.every(isPdf)) {
-      setUploadError(NOT_A_PDF_MESSAGE)
-      return
-    }
+  async function upload(picked: File[]) {
+    if (picked.length === 0) return
 
-    const form = new FormData()
-    files.forEach((file) => form.append("files", file))
     setUploading(true)
     setUploadError(null)
     try {
+      const prepared = await prepareStatementFiles(picked)
+      if (prepared.error !== undefined) {
+        setUploadError(prepared.error)
+        return
+      }
+      const form = new FormData()
+      prepared.files.forEach((file) => form.append("files", file))
       const response = await apiFetch("/api/statement-imports", { method: "POST", body: form })
       if (!response.ok) {
         setUploadError(await errorMessageOf(response))

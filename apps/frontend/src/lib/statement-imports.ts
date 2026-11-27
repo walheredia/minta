@@ -11,6 +11,10 @@ export type StatementImportStatus =
 export interface StatementImport {
   id: string
   status: StatementImportStatus
+  /** A PDF, or the screenshots uploaded together. */
+  kind: "PDF" | "IMAGES"
+  imageCount: number
+  /** The PDF's name, or the first screenshot's. */
   fileName: string
   failureReason: string | null
   createdAt: string
@@ -33,6 +37,35 @@ export interface StatementImport {
   }
 }
 
+// The API also sends `statement.upcomingInstallmentTotals`
+// (UpcomingInstallmentMonthTotal[] | null) and `created.upcomingInstallments`
+// (UpcomingInstallment[]); add them to StatementImport when a screen shows them.
+
+/** One month of a Statement's "cuotas a vencer" section, as declared. */
+export interface UpcomingInstallmentMonthTotal {
+  /** "YYYY-MM" */
+  month: string
+  ARS: string | null
+  USD: string | null
+  /** True when the figure groups this month and every later one. */
+  includesLaterMonths: boolean
+}
+
+/** A future installment not billed yet ("Cuota pendiente"), from `GET /api/upcoming-installments`. */
+export interface UpcomingInstallment {
+  id: string
+  cardAccountId: string
+  merchantName: string
+  purchaseDate: string
+  number: number
+  count: number
+  amount: string
+  currency: Currency
+  /** "YYYY-MM" */
+  expectedBillingMonth: string
+  status: "PENDING" | "MISSING" | "DISMISSED" | "BILLED"
+}
+
 /** Status cards poll the active imports this often while one is being read. */
 export const STATUS_POLL_INTERVAL_MS = 3000
 
@@ -40,6 +73,14 @@ export const STATUS_POLL_INTERVAL_MS = 3000
 function dayAndMonth(isoDate: string): string {
   const [, month, day] = isoDate.split("-")
   return `${Number(day)}/${month}`
+}
+
+/** What the import reads: the PDF's name, or "3 capturas" for screenshots. */
+export function importSourceLabel(statementImport: Pick<StatementImport, "kind" | "imageCount" | "fileName">): string {
+  if (statementImport.kind === "IMAGES" && statementImport.imageCount > 1) {
+    return `${statementImport.imageCount} capturas`
+  }
+  return statementImport.fileName
 }
 
 function expensesLabel(count: number): string {

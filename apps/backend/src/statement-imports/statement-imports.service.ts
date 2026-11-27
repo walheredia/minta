@@ -1,6 +1,4 @@
-import { createHash } from 'node:crypto';
 import {
-  BadRequestException,
   ConflictException,
   Injectable,
   Logger,
@@ -18,8 +16,7 @@ import {
   toStatementImportResponse,
 } from './statement-import-response.js';
 
-export const MAX_FILES_PER_UPLOAD = 5;
-export const MAX_FILE_BYTES = 10 * 1024 * 1024;
+import { groupUploads, type UploadedStatementFile } from './upload-groups.js';
 
 export const WRONG_PASSWORD = 'La contraseña no es correcta. Probá otra vez.';
 /** Failure of an import whose encrypted PDF is no longer held in memory. */
@@ -28,22 +25,6 @@ export const PASSWORD_PDF_GONE =
 
 /** Finished imports keep their status card this long. */
 const COMPLETED_VISIBLE_FOR_MS = 24 * 60 * 60 * 1000;
-
-/** The part of an uploaded file the service needs (a Multer file fits). */
-export interface UploadedStatementFile {
-  originalname: string;
-  mimetype: string;
-  size: number;
-  buffer: Buffer;
-}
-
-function isPdf(file: UploadedStatementFile): boolean {
-  return file.buffer.subarray(0, 5).toString('latin1') === '%PDF-';
-}
-
-function sha256(bytes: Buffer): string {
-  return createHash('sha256').update(bytes).digest('hex');
-}
 
 /**
  * Statement Imports of a Household: accepting uploads, starting their
@@ -64,48 +45,44 @@ export class StatementImportsService {
   /**
    * Pipeline steps 1–4 happen here, before an import starts: quota (ticket
    * 10), grouping of images (ticket 09), duplicate file by hash (ticket 03)
-   * and password-protected PDFs (ticket 08). Each PDF becomes its own import.
+   * and password-protected PDFs (ticket 08). Each PDF becomes its own import;
+   * the screenshots of the upload form one more (upload-groups.ts).
    */
   async create(userId: string, files: UploadedStatementFile[] | undefined) {
-    const uploads = files ?? [];
-    if (uploads.length === 0) {
-      throw new BadRequestException('Elegí el PDF del resumen que querés importar.');
-    }
-    if (uploads.length > MAX_FILES_PER_UPLOAD) {
-      throw new BadRequestException(`Podés importar hasta ${MAX_FILES_PER_UPLOAD} archivos a la vez.`);
-    }
-    for (const file of uploads) {
-      if (!isPdf(file)) {
-        throw new BadRequestException(`"${file.originalname}" no es un PDF. Subí el resumen en PDF.`);
-      }
-      if (file.size > MAX_FILE_BYTES) {
-        throw new BadRequestException(`"${file.originalname}" pesa más de 10 MB.`);
-      }
-    }
+    const groups = groupUploads(files);
 
     const householdId = await householdIdOf(this.prisma, userId);
     const created = [];
-    for (const file of uploads) {
+    for (const group of groups) {
       // Encrypted PDFs are opened with the empty password first; only those
       // it doesn't open wait for the User's (ticket 08).
-      const opened = openPdf(file.buffer);
+      let source = group.source;
+      let locked: Buffer | null = null;
+      if (source.kind === 'PDF') {
+        const opened = openPdf(source.data);
+        if (opened.status === 'OPEN') source = { kind: 'PDF', data: opened.data };
+        else locked = source.data;
+      }
+
       const statementImport = await this.prisma.statementImport.create({
         data: {
           householdId,
           startedByUserId: userId,
-          kind: 'PDF',
-          fileName: file.originalname.slice(0, 255),
-          fileHash: sha256(file.buffer),
-          status: opened.status === 'OPEN' ? 'PROCESSING' : 'NEEDS_PASSWORD',
+          kind: group.source.kind,
+          fileName: group.fileName,
+          imageCount: group.imageCount,
+          fileHash: group.fileHash,
+          status: locked ? 'NEEDS_PASSWORD' : 'PROCESSING',
         },
         select: { id: true, status: true },
       });
       const context = { importId: statementImport.id, householdId, startedByUserId: userId };
-      // The bytes live only in memory for the extraction (ADR 0008).
-      if (opened.status === 'OPEN') {
-        this.pipeline.start(context, { kind: 'PDF', data: opened.data });
+      // The bytes live only in memory for the extraction (ADR 0008). Each
+      // import runs in the background, in parallel with the others.
+      if (locked) {
+        this.lockedPdfs.hold(context, locked, () => void this.giveUpWaiting(context));
       } else {
-        this.lockedPdfs.hold(context, file.buffer, () => void this.giveUpWaiting(context));
+        this.pipeline.start(context, source);
       }
       created.push(statementImport);
     }

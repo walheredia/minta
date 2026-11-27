@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/card"
 import { ExpenseForm } from "@/components/expense-form"
 import { ExpenseList } from "@/components/expense-list"
+import { FileDropZone } from "@/components/file-drop-zone"
 import { ImportStatementButton } from "@/components/import-statement-button"
 import { StatementImportCards } from "@/components/statement-import-cards"
 import { apiFetch } from "@/lib/api-client"
@@ -117,6 +118,11 @@ export function ExpensesManager({ viewerId, importPollIntervalMs }: ExpensesMana
 
   return (
     <main className="mx-auto flex w-full max-w-5xl flex-col gap-8 px-4 py-8 sm:px-6 lg:py-10">
+      <FileDropZone
+        title="Soltá el resumen para importarlo"
+        hint="PDF o capturas · hasta 5 archivos"
+        onFiles={(files) => void statementImports.upload(files)}
+      />
       <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex flex-col gap-1">

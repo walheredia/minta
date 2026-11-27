@@ -15,12 +15,12 @@ import { FilesInterceptor } from '@nestjs/platform-express';
 import { z } from 'zod';
 import { AuthGuard } from '../auth/auth.guard.js';
 import type { RequestWithUser } from '../auth/auth.guard.js';
+import { StatementImportsService } from './statement-imports.service.js';
 import {
-  MAX_FILE_BYTES,
   MAX_FILES_PER_UPLOAD,
-  StatementImportsService,
+  MAX_PDF_BYTES,
   type UploadedStatementFile,
-} from './statement-imports.service.js';
+} from './upload-groups.js';
 
 const passwordSchema = z.object({ password: z.string().min(1).max(256) });
 
@@ -33,10 +33,11 @@ export class StatementImportsController {
   @Post()
   @HttpCode(202)
   @UseInterceptors(
-    FilesInterceptor('files', MAX_FILES_PER_UPLOAD, {
-      // Slightly above the business limit, so oversize files get the
-      // service's 400 with a readable message instead of Multer's 413.
-      limits: { fileSize: MAX_FILE_BYTES + 1 },
+    // One file and one byte above the business limits, so too many or
+    // oversize files get the service's 400 with a readable message instead
+    // of Multer's generic one.
+    FilesInterceptor('files', MAX_FILES_PER_UPLOAD + 1, {
+      limits: { fileSize: MAX_PDF_BYTES + 1 },
     }),
   )
   create(@UploadedFiles() files: UploadedStatementFile[] | undefined, @Req() request: RequestWithUser) {

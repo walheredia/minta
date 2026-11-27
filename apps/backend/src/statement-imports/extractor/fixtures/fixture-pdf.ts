@@ -14,7 +14,29 @@ export function fixtureMarker(fixtureName: string): string {
   return `%minta-fixture:${fixtureName}`;
 }
 
-const FIXTURE_MARKER = /%minta-fixture:([a-z0-9-]+)/;
+const IMAGE_SIGNATURES = {
+  'image/png': Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  'image/jpeg': Buffer.from([0xff, 0xd8, 0xff, 0xe0]),
+} as const;
+
+/**
+ * Builds the bytes of a fake screenshot that names a fixture, like
+ * {@link fixturePdf}: a real image signature (so uploads accept it) followed
+ * by the fixture marker. Screenshots of one Statement name the same fixture;
+ * the fake reads the first one.
+ */
+export function fixtureImage(
+  fixtureName: string,
+  mediaType: keyof typeof IMAGE_SIGNATURES = 'image/png',
+  nonce = '',
+): Buffer {
+  return Buffer.concat([
+    IMAGE_SIGNATURES[mediaType],
+    Buffer.from(`\n%minta-fixture:${fixtureName}\n%nonce:${nonce}\n`, 'latin1'),
+  ]);
+}
+
+const FIXTURE_MARKER =/%minta-fixture:([a-z0-9-]+)/;
 
 /**
  * The fixture a fake PDF names, or null for any other file. The whole file

@@ -57,6 +57,8 @@ const importedExpense: Expense = {
 const processing: StatementImport = {
   id: "imp_1",
   status: "PROCESSING",
+  kind: "PDF",
+  imageCount: 0,
   fileName: "resumen.pdf",
   failureReason: null,
   createdAt: "2026-11-28T12:00:00.000Z",
@@ -79,7 +81,7 @@ const completed: StatementImport = {
 }
 
 function pickFile(file: File) {
-  fireEvent.change(screen.getByLabelText("Elegir resumen en PDF"), { target: { files: [file] } })
+  fireEvent.change(screen.getByLabelText("Elegir resumen en PDF o capturas"), { target: { files: [file] } })
 }
 
 const statementPdf = () => new File(["%PDF-1.7"], "resumen.pdf", { type: "application/pdf" })
@@ -200,7 +202,7 @@ describe("ExpensesManager", () => {
       expect(await screen.findByRole("alert")).toHaveTextContent('"resumen.pdf" pesa más de 10 MB.')
     })
 
-    it("refuses a file that isn't a PDF without uploading it", async () => {
+    it("refuses a file that is neither a PDF nor an image without uploading it", async () => {
       routeFetch({
         "GET /api/expenses": [jsonResponse(200, expenses)],
         [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
@@ -209,9 +211,9 @@ describe("ExpensesManager", () => {
       render(<ExpensesManager viewerId="user_1" />)
       await screen.findByText("Supermercado")
 
-      pickFile(new File(["hola"], "foto.png", { type: "image/png" }))
+      pickFile(new File(["hola"], "notas.txt", { type: "text/plain" }))
 
-      expect(await screen.findByRole("alert")).toHaveTextContent("Por ahora podés importar resúmenes en PDF.")
+      expect(await screen.findByRole("alert")).toHaveTextContent('"notas.txt" no es un PDF ni una imagen. Subí el resumen en PDF o capturas.')
       expect(callsTo("/api/statement-imports")).toHaveLength(0)
     })
   })

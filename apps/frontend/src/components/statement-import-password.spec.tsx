@@ -27,6 +27,8 @@ function passwordCalls() {
 const waiting: StatementImport = {
   id: "imp_1",
   status: "NEEDS_PASSWORD",
+  kind: "PDF",
+  imageCount: 0,
   fileName: "resumen-bbva.pdf",
   failureReason: null,
   createdAt: "2026-11-28T12:00:00.000Z",
