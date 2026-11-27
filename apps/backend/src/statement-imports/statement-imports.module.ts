@@ -4,6 +4,7 @@ import { PrismaModule } from '../prisma/prisma.module.js';
 import { ClaudeStatementExtractor } from './extractor/claude-statement-extractor.js';
 import { FakeStatementExtractor } from './extractor/fake-statement-extractor.js';
 import { STATEMENT_EXTRACTOR, type StatementExtractor } from './extractor/statement-extractor.js';
+import { LockedPdfs } from './locked-pdfs.js';
 import { StatementImportPipeline } from './pipeline/import-pipeline.js';
 import { StatementImportsController } from './statement-imports.controller.js';
 import { StatementImportsService } from './statement-imports.service.js';
@@ -25,6 +26,7 @@ function statementExtractorFromEnv(): StatementExtractor {
   providers: [
     StatementImportsService,
     StatementImportPipeline,
+    LockedPdfs,
     { provide: STATEMENT_EXTRACTOR, useFactory: statementExtractorFromEnv },
   ],
 })

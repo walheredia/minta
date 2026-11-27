@@ -3,10 +3,15 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { householdIdOf } from '../households/household-of.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { LockedPdfs } from './locked-pdfs.js';
+import { openPdf } from './pdf-decryption.js';
+import type { ImportContext } from './pipeline/import-context.js';
 import { StatementImportPipeline } from './pipeline/import-pipeline.js';
 import {
   statementImportWithResult,
@@ -15,6 +20,11 @@ import {
 
 export const MAX_FILES_PER_UPLOAD = 5;
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
+
+export const WRONG_PASSWORD = 'La contraseña no es correcta. Probá otra vez.';
+/** Failure of an import whose encrypted PDF is no longer held in memory. */
+export const PASSWORD_PDF_GONE =
+  'Pasó mucho tiempo sin la contraseña y no guardamos el PDF. Subilo otra vez.';
 
 /** Finished imports keep their status card this long. */
 const COMPLETED_VISIBLE_FOR_MS = 24 * 60 * 60 * 1000;
@@ -43,9 +53,12 @@ function sha256(bytes: Buffer): string {
  */
 @Injectable()
 export class StatementImportsService {
+  private readonly logger = new Logger(StatementImportsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly pipeline: StatementImportPipeline,
+    private readonly lockedPdfs: LockedPdfs,
   ) {}
 
   /**
@@ -73,6 +86,9 @@ export class StatementImportsService {
     const householdId = await householdIdOf(this.prisma, userId);
     const created = [];
     for (const file of uploads) {
+      // Encrypted PDFs are opened with the empty password first; only those
+      // it doesn't open wait for the User's (ticket 08).
+      const opened = openPdf(file.buffer);
       const statementImport = await this.prisma.statementImport.create({
         data: {
           householdId,
@@ -80,17 +96,75 @@ export class StatementImportsService {
           kind: 'PDF',
           fileName: file.originalname.slice(0, 255),
           fileHash: sha256(file.buffer),
+          status: opened.status === 'OPEN' ? 'PROCESSING' : 'NEEDS_PASSWORD',
         },
         select: { id: true, status: true },
       });
+      const context = { importId: statementImport.id, householdId, startedByUserId: userId };
       // The bytes live only in memory for the extraction (ADR 0008).
-      this.pipeline.start(
-        { importId: statementImport.id, householdId, startedByUserId: userId },
-        { kind: 'PDF', data: file.buffer },
-      );
+      if (opened.status === 'OPEN') {
+        this.pipeline.start(context, { kind: 'PDF', data: opened.data });
+      } else {
+        this.lockedPdfs.hold(context, file.buffer, () => void this.giveUpWaiting(context));
+      }
       created.push(statementImport);
     }
     return created;
+  }
+
+  /**
+   * Opens an import's encrypted PDF with the User's password and resumes it.
+   * The password is only used here, in memory: never stored or logged.
+   */
+  async submitPassword(userId: string, id: string, password: string) {
+    const householdId = await householdIdOf(this.prisma, userId);
+    const statementImport = await this.prisma.statementImport.findFirst({
+      where: { id, householdId },
+      select: { status: true },
+    });
+    if (!statementImport) throw new NotFoundException();
+    if (statementImport.status !== 'NEEDS_PASSWORD') {
+      throw new ConflictException('Esta importación no está esperando una contraseña.');
+    }
+
+    const locked = this.lockedPdfs.peek(id);
+    if (!locked) {
+      await this.failWaiting(id);
+      throw new ConflictException(PASSWORD_PDF_GONE);
+    }
+    const opened = openPdf(locked.pdf, password);
+    if (opened.status !== 'OPEN') throw new UnprocessableEntityException(WRONG_PASSWORD);
+
+    // Released in the same tick it was opened, so a second request finds no PDF.
+    this.lockedPdfs.release(id);
+    const resumed = await this.prisma.statementImport.updateMany({
+      where: { id, status: 'NEEDS_PASSWORD' },
+      data: { status: 'PROCESSING' },
+    });
+    if (resumed.count === 0) {
+      throw new ConflictException('Esta importación no está esperando una contraseña.');
+    }
+    this.pipeline.start(locked.context, { kind: 'PDF', data: opened.data });
+    return { id, status: 'PROCESSING' as const };
+  }
+
+  /** An import whose password never came fails once its PDF is let go. */
+  private async giveUpWaiting(context: ImportContext): Promise<void> {
+    await this.failWaiting(context.importId).catch((error: unknown) => {
+      this.logger.error(`Could not fail Statement Import ${context.importId} after waiting`, error);
+    });
+  }
+
+  private async failWaiting(id: string): Promise<void> {
+    await this.prisma.statementImport.updateMany({
+      where: { id, status: 'NEEDS_PASSWORD' },
+      data: {
+        status: 'FAILED',
+        failureReason: PASSWORD_PDF_GONE,
+        failureCountsAgainstQuota: false,
+        finishedAt: new Date(),
+      },
+    });
   }
 
   /**

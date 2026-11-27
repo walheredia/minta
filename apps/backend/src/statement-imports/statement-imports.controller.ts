@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   Get,
   HttpCode,
@@ -11,6 +12,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
+import { z } from 'zod';
 import { AuthGuard } from '../auth/auth.guard.js';
 import type { RequestWithUser } from '../auth/auth.guard.js';
 import {
@@ -19,6 +21,8 @@ import {
   StatementImportsService,
   type UploadedStatementFile,
 } from './statement-imports.service.js';
+
+const passwordSchema = z.object({ password: z.string().min(1).max(256) });
 
 @Controller('statement-imports')
 @UseGuards(AuthGuard)
@@ -49,6 +53,17 @@ export class StatementImportsController {
   @Get(':id')
   findOne(@Param('id') id: string, @Req() request: RequestWithUser) {
     return this.statementImports.findOne(request.user!.id, id);
+  }
+
+  /** Resumes an import waiting in NEEDS_PASSWORD; a wrong password answers 422. */
+  @Post(':id/password')
+  @HttpCode(202)
+  submitPassword(
+    @Param('id') id: string,
+    @Body({ schema: passwordSchema }) body: z.infer<typeof passwordSchema>,
+    @Req() request: RequestWithUser,
+  ) {
+    return this.statementImports.submitPassword(request.user!.id, id, body.password);
   }
 
   @Post(':id/dismiss')
