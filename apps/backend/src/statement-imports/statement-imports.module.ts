@@ -1,10 +1,12 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module.js';
+import { ExpenseCategoriesModule } from '../expense-categories/expense-categories.module.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
 import { ClaudeStatementExtractor } from './extractor/claude-statement-extractor.js';
 import { FakeStatementExtractor } from './extractor/fake-statement-extractor.js';
 import { STATEMENT_EXTRACTOR, type StatementExtractor } from './extractor/statement-extractor.js';
 import { StatementImportPipeline } from './pipeline/import-pipeline.js';
+import { StatementImportReviewService } from './review/statement-import-review.service.js';
 import { StatementImportsController } from './statement-imports.controller.js';
 import { StatementImportsService } from './statement-imports.service.js';
 
@@ -20,10 +22,11 @@ function statementExtractorFromEnv(): StatementExtractor {
 }
 
 @Module({
-  imports: [PrismaModule, AuthModule],
+  imports: [PrismaModule, AuthModule, ExpenseCategoriesModule],
   controllers: [StatementImportsController],
   providers: [
     StatementImportsService,
+    StatementImportReviewService,
     StatementImportPipeline,
     { provide: STATEMENT_EXTRACTOR, useFactory: statementExtractorFromEnv },
   ],

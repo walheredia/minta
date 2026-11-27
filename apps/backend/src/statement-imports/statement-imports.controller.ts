@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   Get,
   HttpCode,
@@ -11,6 +12,8 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
+import { reviewImportSchema, type ReviewImportDto } from './review/review-import.schema.js';
+import { StatementImportReviewService } from './review/statement-import-review.service.js';
 import { AuthGuard } from '../auth/auth.guard.js';
 import type { RequestWithUser } from '../auth/auth.guard.js';
 import {
@@ -23,7 +26,10 @@ import {
 @Controller('statement-imports')
 @UseGuards(AuthGuard)
 export class StatementImportsController {
-  constructor(private readonly statementImports: StatementImportsService) {}
+  constructor(
+    private readonly statementImports: StatementImportsService,
+    private readonly reviews: StatementImportReviewService,
+  ) {}
 
   /** Multipart `files`: answers 202 at once; reading happens in the background. */
   @Post()
@@ -49,6 +55,16 @@ export class StatementImportsController {
   @Get(':id')
   findOne(@Param('id') id: string, @Req() request: RequestWithUser) {
     return this.statementImports.findOne(request.user!.id, id);
+  }
+
+  @Post(':id/review')
+  @HttpCode(200)
+  review(
+    @Param('id') id: string,
+    @Body({ schema: reviewImportSchema }) dto: ReviewImportDto,
+    @Req() request: RequestWithUser,
+  ) {
+    return this.reviews.review(request.user!.id, id, dto);
   }
 
   @Post(':id/dismiss')

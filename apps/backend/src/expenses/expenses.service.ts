@@ -1,8 +1,10 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '../generated/prisma/client.js';
 import { ExpenseCategoriesService } from '../expense-categories/expense-categories.service.js';
 import { householdIdOf } from '../households/household-of.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { rememberMerchantRule } from '../statement-imports/review/merchant-rules.js';
+import { completeIfReviewed } from '../statement-imports/review/review-status.js';
 import { CreateExpenseDto } from './create-expense.schema.js';
 import { UpdateExpenseDto } from './update-expense.schema.js';
 
@@ -107,16 +109,35 @@ export class ExpensesService {
     return toExpenseResponse(expense);
   }
 
-  /** The Household's Expenses, newest first. */
-  async findAllForHousehold(userId: string) {
+  /** The Household's Expenses, newest first; optionally only the Pending Review ones. */
+  async findAllForHousehold(userId: string, filter: { pendingReview?: boolean } = {}) {
     const householdId = await householdIdOf(this.prisma, userId);
     const expenses = await this.prisma.expense.findMany({
-      where: { householdId },
+      where: { householdId, ...(filter.pendingReview ? { pendingReview: true } : {}) },
       orderBy: { occurredAt: 'desc' },
       ...expenseWithRelations,
     });
 
     return expenses.map(toExpenseResponse);
+  }
+
+  /**
+   * For the "Tenés N gastos por revisar" notice: how many of the Household's
+   * Expenses are Pending Review, and the oldest import that still has some,
+   * which the notice links to.
+   */
+  async pendingReviewCount(userId: string) {
+    const householdId = await householdIdOf(this.prisma, userId);
+    const where = { householdId, pendingReview: true };
+    const [count, oldest] = await Promise.all([
+      this.prisma.expense.count({ where }),
+      this.prisma.statementImport.findFirst({
+        where: { householdId, undoneAt: null, expenses: { some: { pendingReview: true } } },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        select: { id: true },
+      }),
+    ]);
+    return { count, statementImportId: oldest?.id ?? null };
   }
 
   /**
@@ -137,15 +158,24 @@ export class ExpensesService {
     return expense;
   }
 
+  /**
+   * Choosing a category reviews a Pending Review Expense (and completes its
+   * import once nothing else is pending). `rememberForMerchant` turns the
+   * resulting category into the Household's Merchant Rule; only imported
+   * Expenses have a Merchant to remember.
+   */
   async update(userId: string, id: string, dto: UpdateExpenseDto) {
-    await this.findInHouseholdOrThrow(userId, id);
+    const current = await this.findInHouseholdOrThrow(userId, id);
+    if (dto.rememberForMerchant && !current.merchantKey) {
+      throw new BadRequestException('Solo se puede recordar el comercio de un gasto importado.');
+    }
 
     const expense = await this.prisma.$transaction(async (tx) => {
       const categoryColumns = dto.category
         ? await this.categories.resolveForExpense(tx, userId, dto.category)
         : {};
 
-      return tx.expense.update({
+      const updated = await tx.expense.update({
         where: { id },
         data: {
           amount: dto.amount,
@@ -153,9 +183,26 @@ export class ExpensesService {
           detail: dto.detail,
           occurredAt: dto.occurredAt,
           ...categoryColumns,
+          ...(dto.category ? { pendingReview: false } : {}),
         },
         ...expenseWithRelations,
       });
+
+      if (dto.rememberForMerchant && current.merchantKey) {
+        await rememberMerchantRule(tx, {
+          householdId: current.householdId,
+          merchantKey: current.merchantKey,
+          userId,
+          columns: {
+            systemCategoryId: updated.systemCategoryId,
+            householdCategoryId: updated.householdCategoryId,
+          },
+        });
+      }
+      if (dto.category && current.statementImportId) {
+        await completeIfReviewed(tx, current.statementImportId);
+      }
+      return updated;
     });
 
     return toExpenseResponse(expense);
