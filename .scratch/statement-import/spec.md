@@ -111,16 +111,16 @@ Governing decisions: ADR 0002 (real Currency, no conversion), ADR 0004 (System a
 
 **New domain data** (MySQL via Prisma). All Household-scoped data carries `householdId`.
 - **Cardholder:** householdId, name, optional userId (unique per Household when set).
-- **CardAccount:** householdId, issuer, account number suffix, primary Cardholder, optional alias. Unique on (householdId, issuer, account suffix).
-- **Card:** cardAccountId, network, last four, cardholderId. Unique on (cardAccountId, network, last four).
+- **CardAccount:** householdId, issuer, account number suffix (nullable: e.g. Naranja X shows none), primary Cardholder, optional alias. Identity is (householdId, issuer, account suffix), falling back to (householdId, issuer, primary Cardholder) when there is no account number.
+- **Card:** cardAccountId, label (the Statement's name for it, e.g. "Visa Gold", "NX Visa"), last four (nullable: many Statements omit it), cardholderId. Unique on (cardAccountId, label, last four).
 - **StatementImport:**
   - Ownership: householdId, startedByUserId.
   - Source: kind (PDF | IMAGES), imageCount, fileHash.
   - Processing: status (PROCESSING | NEEDS_PASSWORD | READY_FOR_REVIEW | COMPLETED | FAILED), failure reason, whether the failure counts against quota.
-  - Statement (set once extracted): cardAccountId, closingDate, dueDate, declared totals per Currency, extracted totals per Currency.
+  - Statement (set once extracted): cardAccountId, closingDate, dueDate, declared period charges per Currency, extracted totals per Currency, and the declared per-month "cuotas a vencer" figures (month, Currency, amount).
   - Timestamps.
   - Uniqueness: on (cardAccountId, closingDate) for imports that are not FAILED or undone. fileHash is also checked per Household before calling the API.
-- **StatementLine:** statementImportId, cardId (nullable), kind (PURCHASE | INSTALLMENT | TAX | INTEREST | FEE | PAYMENT | REFUND), raw merchant text, merchantKey, date, amount, Currency, installment number/count (nullable), expenseId (nullable; set for kinds that become Expenses).
+- **StatementLine:** statementImportId, cardId (nullable), kind (PURCHASE | INSTALLMENT | TAX | INTEREST | FEE | PAYMENT | REFUND | ADJUSTMENT), raw merchant text, merchantKey, date, amount, Currency, installment number/count (nullable), expenseId (nullable; set for kinds that become Expenses).
 - **UpcomingInstallment:**
   - Identity: householdId, cardAccountId, merchantKey, merchant display name, purchaseDate, number, count.
   - Amount: amount, Currency.
@@ -135,7 +135,7 @@ Governing decisions: ADR 0002 (real Currency, no conversion), ADR 0004 (System a
   - **Cards:** network, last four, cardholder name, additional or not.
   - **Lines:** card last four if present, date, raw merchant, humanized merchant name, amount, Currency, kind, installment number/count.
   - **Line classification:** the chosen existing category id and source, plus a `confident` flag.
-  - **Upcoming installments section:** included when the Statement lists one.
+  - **"Cuotas a vencer" section:** the per-month aggregate figures (month, Currency, amount), when the Statement lists them. Statements never break them down per purchase.
   - **Not a Statement:** a flag for when the file isn't a card Statement.
   - **Mixed screenshots:** a flag for when the images belong to different Statements.
 - **Production adapter:** Claude via the official TypeScript SDK (`@anthropic-ai/sdk`).
@@ -150,14 +150,14 @@ Governing decisions: ADR 0002 (real Currency, no conversion), ADR 0004 (System a
 **Merchant normalization** (pure module, unit-tested)
 - `merchantKey` comes from the raw merchant text: upper-cased, accents stripped, whitespace collapsed.
 - Known payment-gateway prefixes are removed (`MERPAGO*`, `MP*`, `PEDIDOSYA*`, `DLO*`, `PAYU*`, and others as found).
-- Trailing reference numbers and installment markers are stripped.
+- Reference tokens are stripped: long digit runs, mixed alphanumeric codes (`P1OIMC1A`, `MKX85MBL8GA0`), inline USD amounts (`USD 1,99`), installment markers (`C.01/12`, `Cuota 03/04`) and a trailing `SN`. Gateway prefixes are removed with or without `*` (`MERPAGO `, `MERPAGO*`, `DLOCAL*`). The same Merchant must get the same key every month.
 - A bare gateway name with nothing after it yields no key, and never gets a Merchant Rule.
 
 **Import pipeline** (in-process background work, ADR 0001)
 1. **Quota.** Check per Household and calendar month: 10 PDF imports and 50 images. Imports FAILED on Minta's or the API's side don't count. Undone imports do count.
 2. **Grouping.** Each PDF is its own import. Images uploaded together form one import. At most 5 files per upload and 5 images per import.
 3. **Duplicate file.** A matching fileHash in the Household means immediate rejection, before any API call.
-4. **Password.** An encrypted PDF without a password goes to NEEDS_PASSWORD. The PDF is decrypted in memory with a PDF library that supports it (e.g. mupdf). The password is never persisted or logged. A wrong password stays in NEEDS_PASSWORD with an error.
+4. **Password.** Encrypted PDFs are first opened with an empty password (most bank PDFs only restrict permissions). Only when that fails does the import go to NEEDS_PASSWORD. The PDF is decrypted in memory with a PDF library that supports it (e.g. mupdf). The password is never persisted or logged. A wrong password stays in NEEDS_PASSWORD with an error.
 5. **Extraction.** Call the Statement Extractor. If the result is "not a statement" or "mixed screenshots", the import FAILED with that reason (it doesn't count against quota).
 6. **Duplicate Statement.** If (Card Account, closingDate) was already imported, the import FAILED with a message naming the earlier import.
 7. **Cards.** Upsert Cardholders (matched by name within the Household), Card Accounts and Cards. Remember which were created, for the import result.
@@ -171,10 +171,10 @@ Governing decisions: ADR 0002 (real Currency, no conversion), ADR 0004 (System a
    - **Cardholder.** From the line's Card. Lines without a card get the primary Cardholder.
    - **Installment reconciliation.** An installment line looks for a PENDING Upcoming Installment with the same Card Account, merchantKey, purchaseDate, count and number. On a match it consumes that Upcoming Installment. Either way an Expense is created.
 9. **Missing installments.** Remaining PENDING Upcoming Installments of that Card Account, expected on or before this closing month, become MISSING.
-10. **Future installments.** Create Upcoming Installments for the installments after each installment line, unless they already exist. When the Statement's upcoming-installments section is present, it corrects their amounts.
+10. **Future installments.** Create Upcoming Installments for the installments after each installment line, unless they already exist. Store the Statement's per-month "cuotas a vencer" figures; they are aggregates, so they don't change individual Upcoming Installments.
 11. **Duplicates and totals.**
     - **Possible duplicates:** a hand-entered Expense of the Household with equal amount and Currency, dated within ±3 days of a new imported Expense, is listed as a possible duplicate.
-    - **Totals check:** compare the extracted totals per Currency with the declared ones.
+    - **Totals check:** compare, per Currency, the sum of this period's charges (purchases, installments, taxes, interest and fees, minus credits) with the period charges the Statement declares. "Saldo actual" is not comparable, because it carries the previous balance and payments.
 12. **Finish.** Status becomes READY_FOR_REVIEW, or COMPLETED when nothing is pending and there are no duplicate candidates.
 - **On backend start:** imports still PROCESSING become FAILED ("se interrumpió", not counted) and can be retried.
 - **Concurrency:** several imports may run in parallel. Writes for one import happen in one transaction after extraction.
@@ -316,7 +316,7 @@ Patterns: DESIGN.md *App shell*, *Lists of records*, *Money*, *States*, *Search-
   - The Claude adapter's request building (document vs. image blocks, schema, cached catalog), asserted on the request it would send and never on the network.
 - **Extraction eval** (manual, not CI):
   - A script runs the real Claude adapter over redacted real Statements and their expected extractions.
-  - Statements come from at least Naranja X (unified), one bank Visa, one bank Mastercard, and one screenshot set.
+  - Samples: the user's BBVA Visa, Naranja X (unified) and Banco Provincia Visa Statements, plus a screenshot set when available. Samples and expected extractions contain personal data and stay out of git (the script takes their directory as an argument).
   - It reports line recall/precision, amount and Currency accuracy, installment parsing, Cardholder and Card attribution, and the totals check.
   - It runs when the prompt, schema or model changes. It is built with the User's sample Statements when implementation starts.
 - **Frontend component tests** (Vitest + RTL, network mocked at fetch, like the existing specs):
@@ -342,6 +342,7 @@ Patterns: DESIGN.md *App shell*, *Lists of records*, *Money*, *States*, *Search-
 ## Further Notes
 
 - Upcoming Installments carry the Currency of their line. USD installments stay USD.
-- The commitment for a Card Account's next Statement is the sum of its PENDING Upcoming Installments expected in the month after its latest imported closing date, per Currency. It is a floor: new purchases will add to it.
+- The commitment for a Card Account's next Statement is, per Currency, the "cuotas a vencer" figure its latest Statement declares for that month. When the Statement declares none, it is the sum of its PENDING Upcoming Installments expected that month. When both exist and differ, the Tarjetas screen notes it (the declared figure includes installments of purchases made before the first import). It is a floor: new purchases add to it.
+- **Formats seen in real Statements** (BBVA Visa, Naranja X, Banco Provincia Visa): last four digits often absent; Naranja X has no account number and labels its two cards "Naranja X" and "NX Visa"; installment notations `C.01/12`, `Cuota 03/04`, `05/06`; `01` means a single payment and `Deb.Aut.` a recurring debit; taxes can sit inside the purchases table; debt transfers between currencies appear as lines; negatives use leading or trailing minus; merchants carry reference codes that change monthly. Details for implementers live outside the repo with the samples.
 - Cardholder matching by name is exact after normalization (case, accents, spacing). A misspelled name on a Statement creates a second Cardholder, which the User can correct by linking or renaming (merging Cardholders is out of scope).
-- The extraction eval's sample Statements must be redacted: full card numbers, tax IDs and addresses removed.
+- The extraction eval's samples are real and unredacted, so they never enter the repository.
