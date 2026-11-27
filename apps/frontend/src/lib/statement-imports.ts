@@ -33,6 +33,35 @@ export interface StatementImport {
   }
 }
 
+// The API also sends `statement.upcomingInstallmentTotals`
+// (UpcomingInstallmentMonthTotal[] | null) and `created.upcomingInstallments`
+// (UpcomingInstallment[]); add them to StatementImport when a screen shows them.
+
+/** One month of a Statement's "cuotas a vencer" section, as declared. */
+export interface UpcomingInstallmentMonthTotal {
+  /** "YYYY-MM" */
+  month: string
+  ARS: string | null
+  USD: string | null
+  /** True when the figure groups this month and every later one. */
+  includesLaterMonths: boolean
+}
+
+/** A future installment not billed yet ("Cuota pendiente"), from `GET /api/upcoming-installments`. */
+export interface UpcomingInstallment {
+  id: string
+  cardAccountId: string
+  merchantName: string
+  purchaseDate: string
+  number: number
+  count: number
+  amount: string
+  currency: Currency
+  /** "YYYY-MM" */
+  expectedBillingMonth: string
+  status: "PENDING" | "MISSING" | "DISMISSED" | "BILLED"
+}
+
 /** Status cards poll the active imports this often while one is being read. */
 export const STATUS_POLL_INTERVAL_MS = 3000
 
