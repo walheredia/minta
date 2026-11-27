@@ -3,6 +3,7 @@
 import type { RefObject } from "react"
 import { FileUp, Info } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { STATEMENT_FILE_ACCEPT } from "@/lib/statement-files"
 
 interface ImportStatementButtonProps {
   inputRef: RefObject<HTMLInputElement | null>
@@ -14,7 +15,8 @@ interface ImportStatementButtonProps {
 
 /**
  * "Importar resumen": a secondary action in the Gastos header (manual entry
- * stays primary). It opens a hidden PDF picker that "Reintentar" reuses.
+ * stays primary). It opens a hidden picker for PDFs and screenshots that
+ * "Reintentar" reuses.
  */
 export function ImportStatementButton({ inputRef, uploading, showNote, onFilesPicked }: ImportStatementButtonProps) {
   return (
@@ -22,8 +24,9 @@ export function ImportStatementButton({ inputRef, uploading, showNote, onFilesPi
       <input
         ref={inputRef}
         type="file"
-        accept="application/pdf,.pdf"
-        aria-label="Elegir resumen en PDF"
+        multiple
+        accept={STATEMENT_FILE_ACCEPT}
+        aria-label="Elegir resumen en PDF o capturas"
         tabIndex={-1}
         className="sr-only"
         onChange={(event) => {
