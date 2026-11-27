@@ -157,6 +157,20 @@ Used for picking a record from a large server-side set (e.g. "Tipo de gasto").
 - **States**: loading = 3 skeleton option rows; no results = muted "No encontramos «texto»"; error = inline icon + message + "Reintentar" ghost button; selected = input shows the name plus a clear (×) icon button with `aria-label`.
 - **Validation**: a required combobox left empty reports through the form's `role="alert"` block, marks the field `aria-invalid` and moves focus to it.
 
+### Async job status card
+
+Used for work that runs in the background while the User keeps using the screen (e.g. reading an imported Statement).
+
+- **Placement**: close to the control that started the job and above the data it will change. On Gastos: right under the page header on mobile (before the add form), at the head of the list column on desktop. One card per active job, stacked with `gap-2`, newest first. Nothing is rendered when there are no active jobs.
+- **Anatomy**: a single compact row on a `bg-card` surface with a hairline ring (`rounded-xl`, `px-4 py-3`). A `size-4` state icon on the left, a one-line `text-sm font-medium` headline (truncated, so keep it short and put variable text like file names in the details), and `text-xs text-muted-foreground` details beneath it. Only an icon-only dismiss (`X`, with `aria-label`) sits on the right; a text action (`variant="outline"`) goes under the details, so it never squeezes the text at 390px. 40px touch targets that shrink on fine pointers.
+- **States**: each is told by icon **and** text, never color alone.
+  - *Running*: `LoaderCircle` spinning in `text-primary` (`motion-reduce:` static), a present-tense headline ("Leyendo tu resumen…") and what it works on (the file name). No actions. `role="status"`.
+  - *Done*: `CircleCheck` in `text-primary`, the result as the headline ("Visa Galicia · cierre 28/11 · 23 gastos") and what else happened beneath, one line each ("Nuevo: …"). Dismissable. `role="status"`.
+  - *Failed*: `CircleAlert` in `text-destructive`, "No pudimos importar el resumen", then the file name, the reason in plain words, and the way out ("Reintentar"). Dismissable. `role="alert"`.
+  - Lists in the details don't repeat themselves: summarize ("Visa BBVA (2 tarjetas)") instead of listing labels that read the same.
+- **Updates**: the client polls while a job runs (about every 3 s) and stops when none does. When a job finishes and changed data, the affected view reloads in place, without skeletons.
+- **Entering**: `animate-in fade-in slide-in-from-bottom-2`, 200ms.
+
 ### States (every data view must design all of them)
 
 - **Loading**: skeletons that match the final layout. No bare spinners for page-level loads.

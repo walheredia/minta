@@ -38,6 +38,11 @@ export interface Expense {
   updatedAt: string
   /** The Household member who entered it; every member sees it (ADR 0006). */
   recordedBy: { id: string; name: string }
+  /**
+   * Who spent it, on Expenses imported from a card Statement. `userId` is the
+   * User the Cardholder is linked to, if any.
+   */
+  cardholder: { id: string; name: string; userId: string | null } | null
 }
 
 /** Shape of the editable fields sent to the backend on create/update. */
