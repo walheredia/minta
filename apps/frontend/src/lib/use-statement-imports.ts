@@ -9,6 +9,7 @@ const NOTE_SEEN_KEY = "minta:statement-import-note-seen"
 
 export const NOT_A_PDF_MESSAGE = "Por ahora podés importar resúmenes en PDF."
 const UPLOAD_FAILED_MESSAGE = "No pudimos subir el resumen. Probá otra vez."
+const UNDO_FAILED_MESSAGE = "No pudimos deshacer la importación. Probá otra vez."
 const OFFLINE_MESSAGE = "Sin conexión con el servidor. Revisá tu internet y probá otra vez."
 
 // "Has this browser already imported a Statement?" lives in localStorage: the
@@ -42,12 +43,12 @@ function isPdf(file: File): boolean {
   return file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")
 }
 
-async function errorMessageOf(response: Response): Promise<string> {
+async function errorMessageOf(response: Response, fallback = UPLOAD_FAILED_MESSAGE): Promise<string> {
   try {
     const body = (await response.json()) as { message?: unknown }
-    return typeof body.message === "string" ? body.message : UPLOAD_FAILED_MESSAGE
+    return typeof body.message === "string" ? body.message : fallback
   } catch {
-    return UPLOAD_FAILED_MESSAGE
+    return fallback
   }
 }
 
@@ -142,9 +143,25 @@ export function useStatementImports({
     void apiFetch(`/api/statement-imports/${id}/dismiss`, { method: "POST" }).catch(() => undefined)
   }
 
+  /**
+   * Undoes an import: its card goes and the Expenses reload. Resolves to the
+   * reason when it couldn't be undone, for the confirmation dialog.
+   */
+  async function undo(id: string): Promise<string | null> {
+    try {
+      const response = await apiFetch(`/api/statement-imports/${id}`, { method: "DELETE" })
+      if (!response.ok) return await errorMessageOf(response, UNDO_FAILED_MESSAGE)
+    } catch {
+      return OFFLINE_MESSAGE
+    }
+    setImports((previous) => previous.filter((item) => item.id !== id))
+    onImportedRef.current()
+    return null
+  }
+
   function openPicker() {
     inputRef.current?.click()
   }
 
-  return { imports, uploading, uploadError, showNote: !noteSeen, inputRef, upload, dismiss, openPicker }
+  return { imports, uploading, uploadError, showNote: !noteSeen, inputRef, upload, dismiss, undo, openPicker }
 }

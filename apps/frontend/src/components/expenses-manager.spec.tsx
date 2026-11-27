@@ -63,6 +63,8 @@ const processing: StatementImport = {
   finishedAt: null,
   statement: null,
   summary: null,
+  totalsCheck: null,
+  undoneAt: null,
   created: { cardAccounts: [], cards: [], cardholders: [] },
 }
 
@@ -213,6 +215,58 @@ describe("ExpensesManager", () => {
 
       expect(await screen.findByRole("alert")).toHaveTextContent("Por ahora podés importar resúmenes en PDF.")
       expect(callsTo("/api/statement-imports")).toHaveLength(0)
+    })
+
+    it("shows that the same Statement was already imported", async () => {
+      routeFetch({
+        "GET /api/expenses": [jsonResponse(200, expenses)],
+        [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
+        "POST /api/statement-imports": [
+          jsonResponse(409, { message: "Este resumen ya lo importaste el 03/12.", statusCode: 409 }),
+        ],
+      })
+
+      render(<ExpensesManager viewerId="user_1" />)
+      await screen.findByText("Supermercado")
+
+      pickFile(statementPdf())
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("Este resumen ya lo importaste el 03/12.")
+    })
+
+    it("undoes an import: its card goes away and the Expenses reload", async () => {
+      routeFetch({
+        "GET /api/expenses": [jsonResponse(200, [importedExpense, ...expenses]), jsonResponse(200, expenses)],
+        [ACTIVE_IMPORTS]: [jsonResponse(200, [completed])],
+        "DELETE /api/statement-imports/imp_1": [jsonResponse(204, null)],
+      })
+
+      render(<ExpensesManager viewerId="user_1" />)
+      fireEvent.click(await screen.findByRole("button", { name: "Deshacer" }))
+      fireEvent.click(await screen.findByRole("button", { name: "Sí, deshacer" }))
+
+      await waitFor(() =>
+        expect(screen.queryByText("Visa Galicia · cierre 28/11 · 1 gasto")).not.toBeInTheDocument()
+      )
+      await waitFor(() => expect(screen.queryByText("Calzado")).not.toBeInTheDocument())
+      expect(screen.getByText("Supermercado")).toBeInTheDocument()
+    })
+
+    it("explains when an import couldn't be undone", async () => {
+      routeFetch({
+        "GET /api/expenses": [jsonResponse(200, expenses)],
+        [ACTIVE_IMPORTS]: [jsonResponse(200, [completed])],
+        "DELETE /api/statement-imports/imp_1": [
+          jsonResponse(409, { message: "Esta importación ya se deshizo.", statusCode: 409 }),
+        ],
+      })
+
+      render(<ExpensesManager viewerId="user_1" />)
+      fireEvent.click(await screen.findByRole("button", { name: "Deshacer" }))
+      fireEvent.click(await screen.findByRole("button", { name: "Sí, deshacer" }))
+
+      const dialog = await screen.findByRole("alertdialog")
+      await waitFor(() => expect(dialog).toHaveTextContent("Esta importación ya se deshizo."))
     })
   })
 })

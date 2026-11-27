@@ -60,6 +60,7 @@ Neutrals are **tinted toward the brand hue (~165, mint)** with very low chroma. 
 | `primary` | Brand mint. Primary actions, active nav, focus ring, links. |
 | `gold` | Accent for savings / positive highlights. Use at most once per screen. |
 | `destructive` | Errors and destructive actions only. |
+| `warning` | Something finished but needs a look (e.g. a Statement whose lines don't add up). Icons only, always beside text that says it; body text stays `foreground`. |
 | `chart-1…5` | Data viz series, mint-led and distinguishable in both themes. |
 
 Utilities defined in `globals.css`:
@@ -167,6 +168,8 @@ Used for work that runs in the background while the User keeps using the screen 
   - *Running*: `LoaderCircle` spinning in `text-primary` (`motion-reduce:` static), a present-tense headline ("Leyendo tu resumen…") and what it works on (the file name). No actions. `role="status"`.
   - *Done*: `CircleCheck` in `text-primary`, the result as the headline ("Visa Galicia · cierre 28/11 · 23 gastos") and what else happened beneath, one line each ("Nuevo: …"). Dismissable. `role="status"`.
   - *Failed*: `CircleAlert` in `text-destructive`, "No pudimos importar el resumen", then the file name, the reason in plain words, and the way out ("Reintentar"). Dismissable. `role="alert"`.
+  - *Done, needs a look*: like *Done*, but `TriangleAlert` in `text-warning` and, in `text-foreground` under the details, what's off and by how much ("Lo que leímos no suma lo mismo que el resumen." / "Faltan $ 1.000,00 y US$ 0,01."). `role="status"`.
+  - *Undo*: a finished job that changed data offers "Deshacer" as a ghost text action in `text-destructive` under the details. It opens an alert dialog that says what goes and what stays, with "Cancelar" and a `variant="destructive"` "Sí, deshacer". While it runs, the button reads "Deshaciendo…". A failure shows inline in the dialog (`role="alert"`) and keeps it open.
   - Lists in the details don't repeat themselves: summarize ("Visa BBVA (2 tarjetas)") instead of listing labels that read the same.
 - **Updates**: the client polls while a job runs (about every 3 s) and stops when none does. When a job finishes and changed data, the affected view reloads in place, without skeletons.
 - **Entering**: `animate-in fade-in slide-in-from-bottom-2`, 200ms.
