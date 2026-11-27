@@ -11,6 +11,7 @@ import {
 import { ExpenseForm } from "@/components/expense-form"
 import { ExpenseList } from "@/components/expense-list"
 import { ImportStatementButton } from "@/components/import-statement-button"
+import { PendingReviewNotice } from "@/components/pending-review-notice"
 import { StatementImportCards } from "@/components/statement-import-cards"
 import { apiFetch } from "@/lib/api-client"
 import { useStatementImports } from "@/lib/use-statement-imports"
@@ -113,7 +114,14 @@ export function ExpensesManager({ viewerId, importPollIntervalMs }: ExpensesMana
     }
   }
 
-  const monthLabel = new Date().toLocaleDateString("es-AR", { month: "long", year: "numeric" })
+  // The pending notice counts again whenever the set of pending Expenses
+  // loaded here changes (an import landed, an edit reviewed one).
+  const pendingReviewKey = expenses
+    .filter((expense) => expense.pendingReview)
+    .map((expense) => expense.id)
+    .join(",")
+
+  const monthLabel =new Date().toLocaleDateString("es-AR", { month: "long", year: "numeric" })
 
   return (
     <main className="mx-auto flex w-full max-w-5xl flex-col gap-8 px-4 py-8 sm:px-6 lg:py-10">
@@ -176,6 +184,8 @@ export function ExpensesManager({ viewerId, importPollIntervalMs }: ExpensesMana
               <span>{loadError}</span>
             </p>
           )}
+
+          <PendingReviewNotice refreshKey={pendingReviewKey} />
 
           <ExpenseList
             viewerId={viewerId}

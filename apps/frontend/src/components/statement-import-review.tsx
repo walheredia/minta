@@ -1,0 +1,561 @@
+"use client"
+
+import { useEffect, useState } from "react"
+import Link from "next/link"
+import { ArrowLeft, ChevronDown, CircleAlert, CircleCheck, Info } from "lucide-react"
+import { cn } from "cn"
+import { CategoryCombobox } from "@/components/category-combobox"
+import { Button, buttonVariants } from "@/components/ui/button"
+import { Card } from "@/components/ui/card"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Label } from "@/components/ui/label"
+import { Skeleton } from "@/components/ui/skeleton"
+import { apiFetch } from "@/lib/api-client"
+import { formatAmount, toCategoryRef, type CategoryChoice, type Currency } from "@/lib/expenses"
+import {
+  dayAndMonth,
+  type ReviewExpense,
+  type ReviewGroup,
+  type ReviewGroupDecision,
+  type StatementImport,
+} from "@/lib/statement-imports"
+
+const GASTOS_PATH = "/gastos"
+const CURRENCIES: Currency[] = ["ARS", "USD"]
+
+const LOAD_FAILED_MESSAGE = "No pudimos cargar la importación."
+const SAVE_FAILED_MESSAGE = "No pudimos guardar la revisión. Probá otra vez."
+const MISSING_GROUP_CATEGORY_MESSAGE = "Elegí un tipo de gasto para cada comercio."
+
+/**
+ * What the User decided for one Merchant group. A line override is
+ * `undefined` while it follows the group, `null` while its picker is being
+ * edited (and, if left empty, it still follows the group).
+ */
+interface GroupDecision {
+  category: CategoryChoice | null
+  remember: boolean
+  overrides: Record<string, CategoryChoice | null | undefined>
+}
+
+type Load =
+  | { state: "loading" }
+  | { state: "error" }
+  | { state: "ready"; statementImport: StatementImport }
+
+/** Merchant keys can be null; React keys and maps need a string. */
+function groupKey(group: ReviewGroup): string {
+  return group.merchantKey === null ? "∅" : `k:${group.merchantKey}`
+}
+
+function initialDecision(group: ReviewGroup): GroupDecision {
+  // A group without a Merchant key mixes Merchants: it can't become a rule.
+  return { category: group.category, remember: group.merchantKey !== null, overrides: {} }
+}
+
+function sameChoice(a: CategoryChoice, b: CategoryChoice): boolean {
+  if (a.source === "NEW" || b.source === "NEW") {
+    return a.source === b.source && a.name.toLowerCase() === b.name.toLowerCase()
+  }
+  return a.source === b.source && a.id === b.id
+}
+
+function toGroupDecision(group: ReviewGroup, decision: GroupDecision): ReviewGroupDecision | null {
+  if (!decision.category) return null
+  const groupCategory = decision.category
+  const overrides = group.expenses.flatMap((expense) => {
+    const override = decision.overrides[expense.id]
+    return override && !sameChoice(override, groupCategory)
+      ? [{ expenseId: expense.id, category: toCategoryRef(override) }]
+      : []
+  })
+  return {
+    merchantKey: group.merchantKey,
+    category: toCategoryRef(groupCategory),
+    remember: decision.remember && group.merchantKey !== null,
+    overrides,
+  }
+}
+
+function movementsLabel(count: number): string {
+  return count === 1 ? "1 movimiento" : `${count} movimientos`
+}
+
+function shortDate(isoDate: string): string {
+  return new Date(isoDate).toLocaleDateString("es-AR", { timeZone: "UTC", day: "numeric", month: "short" })
+}
+
+function ErrorMessage({ message, className }: { message: string; className?: string }) {
+  return (
+    <p
+      role="alert"
+      className={cn("flex items-start gap-2 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive", className)}
+    >
+      <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+      <span>{message}</span>
+    </p>
+  )
+}
+
+function BackLink() {
+  return (
+    <Link
+      href={GASTOS_PATH}
+      className="-ml-1 inline-flex items-center gap-1 self-start rounded-md px-1 py-1 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+    >
+      <ArrowLeft aria-hidden className="size-4" />
+      Gastos
+    </Link>
+  )
+}
+
+function TotalTile({ currency, total }: { currency: Currency; total: string }) {
+  return (
+    <Card className="gap-2 px-5 py-4 shadow-xs dark:shadow-none">
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
+          {currency === "ARS" ? "Importado en pesos" : "Importado en dólares"}
+        </span>
+        <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">{currency}</span>
+      </div>
+      <span
+        data-testid={`import-total-${currency}`}
+        className="text-2xl font-semibold tracking-tight text-foreground tabular-nums sm:text-3xl"
+      >
+        {formatAmount(total, currency)}
+      </span>
+    </Card>
+  )
+}
+
+function ReviewHeader({ statementImport }: { statementImport: StatementImport }) {
+  const { statement, summary } = statementImport
+  if (!statement || !summary) return null
+  const pending = summary.pendingReviewCount
+  return (
+    <header className="flex flex-col gap-5">
+      <div className="flex flex-col gap-1">
+        <BackLink />
+        <h1 className="text-2xl font-semibold tracking-tight text-foreground">{statement.cardAccount.displayName}</h1>
+        <p className="text-sm text-muted-foreground">
+          Cierre {dayAndMonth(statement.closingDate)} · vence {dayAndMonth(statement.dueDate)} ·{" "}
+          {summary.expenseCount === 1 ? "1 gasto" : `${summary.expenseCount} gastos`}
+          {pending > 0 && `, ${pending} por revisar`}
+        </p>
+      </div>
+      <div className="grid grid-cols-2 gap-3 sm:gap-4">
+        {CURRENCIES.map((currency) => (
+          <TotalTile key={currency} currency={currency} total={summary.totals[currency]} />
+        ))}
+      </div>
+    </header>
+  )
+}
+
+function cardName(card: StatementImport["created"]["cards"][number]): string {
+  return card.lastFour ? `${card.label} ••${card.lastFour}` : card.label
+}
+
+/**
+ * "Nuevo en esta importación": what the import added besides Expenses, and
+ * the refunds it listed without recording them. Ticket 05 adds the Upcoming
+ * Installments created here.
+ */
+function ImportNews({ statementImport }: { statementImport: StatementImport }) {
+  const { created, summary } = statementImport
+  const items = [
+    ...created.cardAccounts.map((account) => ({ key: `account:${account.id}`, label: "Cuenta de tarjeta", value: account.displayName })),
+    ...created.cards.map((card) => ({
+      key: `card:${card.id}`,
+      label: card.additional ? "Tarjeta adicional" : "Tarjeta",
+      value: `${cardName(card)} · ${card.cardholderName}`,
+    })),
+    ...created.cardholders.map((cardholder) => ({ key: `holder:${cardholder.id}`, label: "Titular", value: cardholder.name })),
+  ]
+  const refunds = summary?.refunds ?? []
+  if (items.length === 0 && refunds.length === 0) return null
+
+  return (
+    <section aria-labelledby="import-news-title" className="flex flex-col gap-3">
+      <h2 id="import-news-title" className="text-base font-semibold text-foreground">
+        Nuevo en esta importación
+      </h2>
+      <Card className="gap-0 py-0 shadow-xs dark:shadow-none">
+        <ul className="divide-y">
+          {items.map((item) => (
+            <li key={item.key} className="flex items-baseline justify-between gap-4 px-5 py-3 text-sm">
+              <span className="text-muted-foreground">{item.label}</span>
+              <span className="min-w-0 truncate text-right font-medium text-foreground">{item.value}</span>
+            </li>
+          ))}
+          {refunds.map((refund, index) => (
+            <li key={`refund:${index}`} className="flex items-start justify-between gap-4 px-5 py-3 text-sm">
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span className="truncate font-medium text-foreground">{refund.merchantName}</span>
+                <span className="text-xs text-muted-foreground">Devolución, no se cargó como gasto</span>
+              </span>
+              <span className="shrink-0 font-medium text-foreground tabular-nums">
+                {formatAmount(refund.amount, refund.currency)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </Card>
+    </section>
+  )
+}
+
+function groupTotal(group: ReviewGroup): string {
+  return CURRENCIES.filter((currency) => Number(group.total[currency]) !== 0)
+    .map((currency) => formatAmount(group.total[currency], currency))
+    .join(" + ")
+}
+
+interface ReviewLineProps {
+  expense: ReviewExpense
+  idPrefix: string
+  value: CategoryChoice | null
+  onChange: (next: CategoryChoice | null) => void
+}
+
+function ReviewLine({ expense, idPrefix, value, onChange }: ReviewLineProps) {
+  const id = `${idPrefix}-${expense.id}`
+  return (
+    <li className="grid grid-cols-1 gap-1.5 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] sm:items-start sm:gap-4">
+      <Label htmlFor={id} className="flex items-baseline justify-between gap-3 font-normal sm:pt-2.5">
+        <span className="min-w-0 truncate text-muted-foreground">{shortDate(expense.occurredAt)}</span>
+        <span className="shrink-0 font-medium text-foreground tabular-nums">
+          {formatAmount(expense.amount, expense.currency)}
+        </span>
+      </Label>
+      <CategoryCombobox id={id} value={value} onChange={onChange} />
+    </li>
+  )
+}
+
+interface ReviewGroupRowProps {
+  group: ReviewGroup
+  decision: GroupDecision
+  invalid: boolean
+  onChange: (decision: GroupDecision) => void
+}
+
+function ReviewGroupRow({ group, decision, invalid, onChange }: ReviewGroupRowProps) {
+  const [expanded, setExpanded] = useState(false)
+  const key = groupKey(group)
+  const idPrefix = `review-${key.replace(/[^a-zA-Z0-9]/g, "-")}`
+  const titleId = `${idPrefix}-title`
+  const count = group.expenses.length
+  const rememberable = group.merchantKey !== null
+
+  return (
+    <li>
+      <div role="group" aria-labelledby={titleId} className="flex flex-col gap-4 px-5 py-4">
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <h3 id={titleId} className="truncate text-sm font-medium text-foreground">
+              {group.merchantName}
+            </h3>
+            <span className="text-xs text-muted-foreground">{movementsLabel(count)}</span>
+          </div>
+          <span className="shrink-0 text-sm font-semibold text-foreground tabular-nums">{groupTotal(group)}</span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start sm:gap-5">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${idPrefix}-category`}>Tipo de gasto</Label>
+            <CategoryCombobox
+              id={`${idPrefix}-category`}
+              value={decision.category}
+              invalid={invalid && !decision.category}
+              onChange={(category) => onChange({ ...decision, category })}
+            />
+          </div>
+          {rememberable && (
+            <Label className="flex min-h-10 items-center gap-2.5 font-normal text-foreground sm:mt-6">
+              <Checkbox
+                checked={decision.remember}
+                onCheckedChange={(remember) => onChange({ ...decision, remember })}
+              />
+              Recordar para este comercio
+            </Label>
+          )}
+        </div>
+
+        {count > 1 && (
+          <div className="flex flex-col">
+            <Button
+              type="button"
+              variant="ghost"
+              className="-ml-2.5 h-10 self-start text-muted-foreground pointer-fine:h-8"
+              aria-expanded={expanded}
+              onClick={() => setExpanded((open) => !open)}
+            >
+              {expanded ? "Ocultar movimientos" : `Ver los ${count} movimientos`}
+              <ChevronDown
+                aria-hidden
+                className={cn("transition-transform motion-reduce:transition-none", expanded && "rotate-180")}
+              />
+            </Button>
+            {expanded && (
+              <ul className="animate-in fade-in slide-in-from-top-1 divide-y border-t duration-150 motion-reduce:animate-none">
+                {group.expenses.map((expense) => {
+                  const override = decision.overrides[expense.id]
+                  return (
+                    <ReviewLine
+                      key={expense.id}
+                      expense={expense}
+                      idPrefix={`${idPrefix}-line`}
+                      value={override === undefined ? decision.category : override}
+                      onChange={(next) =>
+                        onChange({ ...decision, overrides: { ...decision.overrides, [expense.id]: next } })
+                      }
+                    />
+                  )
+                })}
+              </ul>
+            )}
+          </div>
+        )}
+      </div>
+    </li>
+  )
+}
+
+function ReviewSkeleton() {
+  return (
+    <div aria-hidden className="flex flex-col gap-8">
+      <div className="flex flex-col gap-2">
+        <Skeleton className="h-4 w-16" />
+        <Skeleton className="h-7 w-48" />
+        <Skeleton className="h-4 w-64" />
+      </div>
+      <div className="grid grid-cols-2 gap-3 sm:gap-4">
+        <Skeleton className="h-24 rounded-xl" />
+        <Skeleton className="h-24 rounded-xl" />
+      </div>
+      <Card className="gap-0 py-0 shadow-xs dark:shadow-none">
+        {[0, 1, 2].map((row) => (
+          <div key={row} className="flex flex-col gap-4 border-b px-5 py-4 last:border-b-0">
+            <div className="flex justify-between">
+              <div className="flex flex-col gap-2">
+                <Skeleton className="h-4 w-36" />
+                <Skeleton className="h-3 w-20" />
+              </div>
+              <Skeleton className="h-4 w-24" />
+            </div>
+            <Skeleton className="h-10 w-full rounded-lg" />
+          </div>
+        ))}
+      </Card>
+    </div>
+  )
+}
+
+function AllClassified() {
+  return (
+    <Card className="items-center gap-3 px-6 py-12 text-center shadow-xs dark:shadow-none">
+      <CircleCheck aria-hidden className="size-8 text-primary" strokeWidth={1.5} />
+      <div role="status" className="flex flex-col gap-1">
+        <p className="text-sm font-medium text-foreground">Todo clasificado</p>
+        <p className="text-sm text-muted-foreground">Los gastos de este resumen ya tienen su tipo.</p>
+      </div>
+      <Link href={GASTOS_PATH} className={cn(buttonVariants({ variant: "outline", size: "lg" }), "mt-1")}>
+        Volver a Gastos
+      </Link>
+    </Card>
+  )
+}
+
+function NotReadable({ statementImport }: { statementImport: StatementImport }) {
+  const message =
+    statementImport.status === "FAILED"
+      ? (statementImport.failureReason ?? "No pudimos importar este resumen.")
+      : "Todavía estamos leyendo este resumen. Volvé en un rato."
+  return (
+    <Card className="items-center gap-3 px-6 py-12 text-center shadow-xs dark:shadow-none">
+      <Info aria-hidden className="size-8 text-muted-foreground" strokeWidth={1.5} />
+      <p role="status" className="max-w-prose text-sm text-muted-foreground">
+        {message}
+      </p>
+      <Link href={GASTOS_PATH} className={cn(buttonVariants({ variant: "outline", size: "lg" }), "mt-1")}>
+        Volver a Gastos
+      </Link>
+    </Card>
+  )
+}
+
+/**
+ * "Revisión de importación": the Statement's header and totals, what the
+ * import added, and its Pending Review Expenses grouped by Merchant, each
+ * classified once with "Recordar para este comercio" on by default and
+ * per-line overrides behind a disclosure.
+ */
+export function StatementImportReview({ statementImportId }: { statementImportId: string }) {
+  const [load, setLoad] = useState<Load>({ state: "loading" })
+  const [reloadKey, setReloadKey] = useState(0)
+  const [decisions, setDecisions] = useState<Record<string, GroupDecision>>({})
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    async function fetchImport() {
+      try {
+        const response = await apiFetch(`/api/statement-imports/${statementImportId}`)
+        if (cancelled) return
+        if (!response.ok) {
+          setLoad({ state: "error" })
+          return
+        }
+        const statementImport = (await response.json()) as StatementImport
+        if (!cancelled) setLoad({ state: "ready", statementImport })
+      } catch {
+        if (!cancelled) setLoad({ state: "error" })
+      }
+    }
+    void fetchImport()
+    return () => {
+      cancelled = true
+    }
+  }, [statementImportId, reloadKey])
+
+  if (load.state === "loading") {
+    return (
+      <ReviewPage>
+        <ReviewSkeleton />
+      </ReviewPage>
+    )
+  }
+
+  if (load.state === "error") {
+    return (
+      <ReviewPage>
+        <BackLink />
+        <div role="alert" className="flex flex-col items-start gap-3 rounded-lg bg-destructive/10 px-4 py-3 text-sm text-destructive sm:flex-row sm:items-center sm:justify-between">
+          <span className="flex items-start gap-2">
+            <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+            <span>{LOAD_FAILED_MESSAGE} Revisá tu conexión y probá otra vez.</span>
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            className="h-10 text-foreground pointer-fine:h-8"
+            onClick={() => {
+              setLoad({ state: "loading" })
+              setReloadKey((key) => key + 1)
+            }}
+          >
+            Reintentar
+          </Button>
+        </div>
+      </ReviewPage>
+    )
+  }
+
+  const { statementImport } = load
+  const groups = statementImport.review?.groups ?? []
+  const decisionOf = (group: ReviewGroup) => decisions[groupKey(group)] ?? initialDecision(group)
+
+  if (!statementImport.statement) {
+    return (
+      <ReviewPage>
+        <BackLink />
+        <NotReadable statementImport={statementImport} />
+      </ReviewPage>
+    )
+  }
+
+  async function save() {
+    const batch = groups.map((group) => toGroupDecision(group, decisionOf(group)))
+    if (batch.some((decision) => decision === null)) {
+      setSaveError(MISSING_GROUP_CATEGORY_MESSAGE)
+      return
+    }
+    setSaving(true)
+    setSaveError(null)
+    try {
+      const response = await apiFetch(`/api/statement-imports/${statementImportId}/review`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ groups: batch }),
+      })
+      if (!response.ok) {
+        setSaveError(SAVE_FAILED_MESSAGE)
+        return
+      }
+      const reviewed = (await response.json()) as StatementImport
+      setDecisions({})
+      setLoad({ state: "ready", statementImport: reviewed })
+    } catch {
+      setSaveError(SAVE_FAILED_MESSAGE)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <ReviewPage>
+      <ReviewHeader statementImport={statementImport} />
+
+      {/* Ticket 03: the totals-check warning (difference per Currency) goes
+          here, right under the header. */}
+
+      {groups.length === 0 ? (
+        <AllClassified />
+      ) : (
+        <section aria-labelledby="pending-title" className="flex flex-col gap-3">
+          <div className="flex items-baseline justify-between gap-4">
+            <h2 id="pending-title" className="text-base font-semibold text-foreground">
+              Por revisar
+            </h2>
+            <span className="text-xs text-muted-foreground">
+              {groups.length === 1 ? "1 comercio" : `${groups.length} comercios`}
+            </span>
+          </div>
+          <Card className="gap-0 py-0 shadow-xs dark:shadow-none">
+            <ul className="divide-y">
+              {groups.map((group) => (
+                <ReviewGroupRow
+                  key={groupKey(group)}
+                  group={group}
+                  decision={decisionOf(group)}
+                  invalid={saveError === MISSING_GROUP_CATEGORY_MESSAGE}
+                  onChange={(decision) => {
+                    setDecisions((previous) => ({ ...previous, [groupKey(group)]: decision }))
+                    if (saveError === MISSING_GROUP_CATEGORY_MESSAGE && decision.category) setSaveError(null)
+                  }}
+                />
+              ))}
+            </ul>
+          </Card>
+        </section>
+      )}
+
+      {/* Ticket 07: the "Posibles duplicados" section goes here, after the
+          groups; its decisions join the same "Guardar revisión" batch. */}
+
+      <ImportNews statementImport={statementImport} />
+
+      {groups.length > 0 && (
+        <div className="sticky bottom-0 z-10 -mx-4 mt-auto flex flex-col gap-3 border-t bg-background/90 px-4 py-3 backdrop-blur sm:static sm:mx-0 sm:border-t-0 sm:bg-transparent sm:px-0 sm:py-0 sm:backdrop-blur-none">
+          {saveError && <ErrorMessage message={saveError} />}
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Link href={GASTOS_PATH} className={buttonVariants({ variant: "ghost", size: "lg" })}>
+              Dejar para después
+            </Link>
+            <Button type="button" size="lg" disabled={saving} onClick={() => void save()}>
+              {saving ? "Guardando…" : "Guardar revisión"}
+            </Button>
+          </div>
+        </div>
+      )}
+    </ReviewPage>
+  )
+}
+
+function ReviewPage({ children }: { children: React.ReactNode }) {
+  return (
+    <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-8 px-4 py-8 sm:px-6 lg:py-10">{children}</main>
+  )
+}

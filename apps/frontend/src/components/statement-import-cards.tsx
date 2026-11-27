@@ -1,10 +1,11 @@
 "use client"
 
-import { CircleAlert, CircleCheck, LoaderCircle, X } from "lucide-react"
+import { CircleAlert, CircleCheck, ListChecks, LoaderCircle, X } from "lucide-react"
+import Link from "next/link"
 import type { ReactNode } from "react"
 import { cn } from "cn"
-import { Button } from "@/components/ui/button"
-import { importHeadline, importNews, type StatementImport } from "@/lib/statement-imports"
+import { Button, buttonVariants } from "@/components/ui/button"
+import { importHeadline, importNews, reviewPath, type StatementImport } from "@/lib/statement-imports"
 
 interface StatementImportCardsProps {
   imports: StatementImport[]
@@ -101,7 +102,30 @@ function ImportCard({ statementImport, onDismiss, onRetry }: { statementImport: 
     )
   }
 
-  // COMPLETED (review and passwords arrive with their own tickets).
+  if (status === "READY_FOR_REVIEW") {
+    return (
+      <StatusRow
+        role="status"
+        icon={<ListChecks aria-hidden className="size-4 text-primary" />}
+        title={headline}
+        meta={
+          <>
+            {importNews(statementImport).map((line) => (
+              <p key={line}>{line}</p>
+            ))}
+            <Link
+              href={reviewPath(id)}
+              className={cn(buttonVariants({ variant: "outline" }), "mt-2 h-10 self-start pointer-fine:h-8")}
+            >
+              Revisar
+            </Link>
+          </>
+        }
+      />
+    )
+  }
+
+  // COMPLETED (passwords arrive with their own ticket).
   return (
     <StatusRow
       role="status"

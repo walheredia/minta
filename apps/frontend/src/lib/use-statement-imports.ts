@@ -88,7 +88,13 @@ export function useStatementImports({
 
       const justImported = data.some((item) => {
         const before = knownStatuses.current.get(item.id)
-        return before !== undefined && before !== "COMPLETED" && item.status === "COMPLETED"
+        // Expenses are recorded when reading ends, whether or not some of
+        // them still need review.
+        return (
+          before !== undefined &&
+          before !== item.status &&
+          (item.status === "COMPLETED" || item.status === "READY_FOR_REVIEW")
+        )
       })
       knownStatuses.current = new Map(data.map((item) => [item.id, item.status]))
       setImports(data)

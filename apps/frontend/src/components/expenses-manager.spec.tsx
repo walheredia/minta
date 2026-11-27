@@ -183,6 +183,37 @@ describe("ExpensesManager", () => {
       expect(await screen.findByText("Calzado")).toBeInTheDocument()
     })
 
+    it("reloads the Expenses and tells how many wait for review when an import needs it", async () => {
+      const pendingExpense: Expense = {
+        ...importedExpense,
+        category: { id: "cat_otros", name: "Otros", source: "SYSTEM" },
+        statementImportId: "imp_1",
+        merchant: { key: "ZAPATERIALUIS", name: "Zapatería Luis" },
+        pendingReview: true,
+      }
+      const readyForReview: StatementImport = {
+        ...completed,
+        status: "READY_FOR_REVIEW",
+        summary: { ...completed.summary!, pendingReviewCount: 1 },
+      }
+      routeFetch({
+        "GET /api/expenses": [jsonResponse(200, expenses), jsonResponse(200, [pendingExpense, ...expenses])],
+        [ACTIVE_IMPORTS]: [jsonResponse(200, [processing]), jsonResponse(200, [readyForReview])],
+        "GET /api/expenses/pending-review/count": [
+          jsonResponse(200, { count: 0, statementImportId: null }),
+          jsonResponse(200, { count: 1, statementImportId: "imp_1" }),
+        ],
+      })
+
+      render(<ExpensesManager viewerId="user_1" importPollIntervalMs={20} />)
+
+      expect(await screen.findByText("Por revisar")).toBeInTheDocument()
+      expect(await screen.findByRole("link", { name: /tenés 1 gasto por revisar/i })).toHaveAttribute(
+        "href",
+        "/gastos/importaciones/imp_1"
+      )
+    })
+
     it("shows why an upload was refused", async () => {
       routeFetch({
         "GET /api/expenses": [jsonResponse(200, expenses)],

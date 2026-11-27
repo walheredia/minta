@@ -135,6 +135,21 @@ describe("StatementImportCards", () => {
     expect(onDismiss).toHaveBeenCalledWith("imp_1")
   })
 
+  it("sends an import ready for review to its review, without a dismiss control", () => {
+    renderCards([
+      {
+        ...completed,
+        status: "READY_FOR_REVIEW",
+        summary: { ...completed.summary!, pendingReviewCount: 4 },
+      },
+    ])
+
+    const card = screen.getByRole("status")
+    expect(within(card).getByText("Visa Galicia · cierre 28/11 · 23 gastos, 4 por revisar")).toBeInTheDocument()
+    expect(within(card).getByRole("link", { name: "Revisar" })).toHaveAttribute("href", "/gastos/importaciones/imp_1")
+    expect(within(card).queryByRole("button", { name: /ocultar/i })).not.toBeInTheDocument()
+  })
+
   it("stacks one card per import", () => {
     renderCards([anImport({ id: "a" }), completed])
 

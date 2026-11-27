@@ -1,18 +1,19 @@
 "use client"
 
 import { useState, type FormEvent } from "react"
-import { CircleAlert, Pencil, ReceiptText, Trash2, UserRound } from "lucide-react"
+import { CircleAlert, CircleDot, Pencil, ReceiptText, Trash2, UserRound } from "lucide-react"
 import {
   ExpenseClassificationFields,
   useExpenseClassification,
 } from "@/components/expense-classification-fields"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
-import { MISSING_CATEGORY_MESSAGE, formatAmount, totalsByCurrency } from "@/lib/expenses"
+import { MISSING_CATEGORY_MESSAGE, formatAmount, hasRememberableMerchant, totalsByCurrency } from "@/lib/expenses"
 import type { Currency, Expense, ExpenseInput } from "@/lib/expenses"
 
 interface ExpenseListProps {
@@ -50,6 +51,10 @@ function EditExpenseForm({ expense, onSave, onCancel }: EditExpenseFormProps) {
   const [occurredAt, setOccurredAt] = useState(toDateInputValue(expense.occurredAt))
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  // Only imported Expenses have a Merchant whose rule can be updated. Off by
+  // default: editing one line shouldn't silently reclassify the Merchant.
+  const offerRemember = hasRememberableMerchant(expense)
+  const [rememberForMerchant, setRememberForMerchant] = useState(false)
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -64,7 +69,13 @@ function EditExpenseForm({ expense, onSave, onCancel }: EditExpenseFormProps) {
     setError(null)
 
     try {
-      await onSave({ amount, currency, ...classificationPayload, occurredAt })
+      await onSave({
+        amount,
+        currency,
+        ...classificationPayload,
+        occurredAt,
+        ...(offerRemember ? { rememberForMerchant } : {}),
+      })
     } catch {
       setError("No pudimos guardar los cambios. Probá otra vez.")
       setSaving(false)
@@ -125,6 +136,13 @@ function EditExpenseForm({ expense, onSave, onCancel }: EditExpenseFormProps) {
           onChange={(event) => setOccurredAt(event.target.value)}
         />
       </div>
+
+      {offerRemember && (
+        <Label className="flex min-h-10 items-center gap-2.5 font-normal text-foreground sm:col-span-full">
+          <Checkbox checked={rememberForMerchant} onCheckedChange={setRememberForMerchant} />
+          Recordar para este comercio
+        </Label>
+      )}
 
       {error && (
         <p
@@ -199,6 +217,17 @@ function PersonChip({ expense, viewerId }: { expense: Expense; viewerId: string 
       <UserRound aria-hidden className="size-3 shrink-0" />
       <span className="sr-only">{role === "spent" ? "Lo gastó " : "Lo cargó "}</span>
       <span className="truncate">{name}</span>
+    </span>
+  )
+}
+
+// An imported Expense whose category is a best guess (GLOSSARY "Pending
+// Review"). Told by text, not color alone.
+function PendingReviewBadge() {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-1.5 leading-4 font-medium text-primary ring-1 ring-primary/20">
+      <CircleDot aria-hidden className="size-3" />
+      Por revisar
     </span>
   )
 }
@@ -334,6 +363,7 @@ export function ExpenseList({
                         {expense.category.name}
                       </span>
                       <span className="col-start-1 row-start-2 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                        {expense.pendingReview && <PendingReviewBadge />}
                         <PersonChip expense={expense} viewerId={viewerId} />
                         {expense.detail && (
                           <>
