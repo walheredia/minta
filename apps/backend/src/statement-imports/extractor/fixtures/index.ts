@@ -2,6 +2,7 @@ import type {
   ExtractedLine,
   StatementExtraction,
 } from '../statement-extraction.schema.js';
+import { INSTALLMENT_FIXTURES } from './installments.js';
 
 /**
  * Hand-written extractions for the fake Statement Extractor. They reproduce
@@ -240,6 +241,18 @@ export const STATEMENT_FIXTURES: Record<string, StatementFixture> = {
     ...noUpcoming,
   },
 
+  /** Screenshots that belong to different Statements. */
+  'mixed-screenshots': {
+    isStatement: true,
+    mixedScreenshots: true,
+    statement: null,
+    cards: [],
+    lines: [],
+    ...noUpcoming,
+  },
+
   /** The extractor fails (API down, refusal, invalid output). */
   'extractor-error': { throws: 'The Claude API request failed.' },
+
+  ...INSTALLMENT_FIXTURES,
 };

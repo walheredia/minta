@@ -7,6 +7,7 @@ import { STATEMENT_EXTRACTOR, type StatementExtractor } from './extractor/statem
 import { StatementImportPipeline } from './pipeline/import-pipeline.js';
 import { StatementImportsController } from './statement-imports.controller.js';
 import { StatementImportsService } from './statement-imports.service.js';
+import { UpcomingInstallmentsController } from './upcoming-installments.controller.js';
 
 /**
  * `STATEMENT_EXTRACTOR=fake` swaps Claude for the fixture-backed fake, for
@@ -21,7 +22,7 @@ function statementExtractorFromEnv(): StatementExtractor {
 
 @Module({
   imports: [PrismaModule, AuthModule],
-  controllers: [StatementImportsController],
+  controllers: [StatementImportsController, UpcomingInstallmentsController],
   providers: [
     StatementImportsService,
     StatementImportPipeline,
