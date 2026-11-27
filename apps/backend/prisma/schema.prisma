@@ -15,11 +15,6 @@ enum Currency {
   USD
 }
 
-enum ExpenseVisibility {
-  PERSONAL
-  SHARED
-}
-
 model User {
   id           String   @id @default(cuid())
   email        String   @unique
@@ -102,17 +97,17 @@ model HouseholdExpenseCategory {
 }
 
 model Expense {
-  id          String            @id @default(cuid())
-  amount      Decimal           @db.Decimal(12, 2)
-  currency    Currency
-  detail      String?           @db.VarChar(200)
-  occurredAt  DateTime
-  visibility  ExpenseVisibility @default(PERSONAL)
-  createdAt   DateTime          @default(now())
-  updatedAt   DateTime          @updatedAt
+  id         String   @id @default(cuid())
+  amount     Decimal  @db.Decimal(12, 2)
+  currency   Currency
+  detail     String?  @db.VarChar(200)
+  occurredAt DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
+  // Who recorded it. Visibility and edit rights come from the Household (ADR 0006).
   userId      String
-  householdId String?
+  householdId String
 
   // Exactly one of these is set (CHECK constraint in the migration, ADR 0004).
   // MySQL forbids referential actions on columns used in a CHECK, hence Restrict.
@@ -120,7 +115,7 @@ model Expense {
   householdCategoryId String?
 
   user              User                      @relation(fields: [userId], references: [id])
-  household         Household?                @relation(fields: [householdId], references: [id])
+  household         Household                 @relation(fields: [householdId], references: [id])
   systemCategory    SystemExpenseCategory?    @relation(fields: [systemCategoryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   householdCategory HouseholdExpenseCategory? @relation(fields: [householdCategoryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 

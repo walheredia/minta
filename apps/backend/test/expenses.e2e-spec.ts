@@ -59,12 +59,115 @@ describe('ExpensesController (e2e)', () => {
     return agent;
   }
 
+  /**
+   * Moves `memberEmail` into the Household of `ownerEmail`, seeding a
+   * two-member Household (there is no invitation flow yet). The member's
+   * original one-person Household is removed so cleanup finds nothing orphaned.
+   */
+  async function joinHousehold(memberEmail: string, ownerEmail: string) {
+    const owner = await prisma.householdMember.findFirstOrThrow({
+      where: { user: { email: ownerEmail } },
+    });
+    const member = await prisma.householdMember.findFirstOrThrow({
+      where: { user: { email: memberEmail } },
+    });
+    await prisma.householdMember.update({
+      where: { id: member.id },
+      data: { householdId: owner.householdId },
+    });
+    await prisma.household.delete({ where: { id: member.householdId } });
+  }
+
+  describe('Household-scoped Expenses', () => {
+    const memberA = 'expenses-e2e-household-a@example.com';
+    const memberB = 'expenses-e2e-household-b@example.com';
+    const outsider = 'expenses-e2e-household-outsider@example.com';
+    const password = 'correct-horse-battery';
+
+    async function twoMemberHouseholdWithOutsider() {
+      const agentA = await registerAndLogin(memberA, password);
+      const agentB = await registerAndLogin(memberB, password);
+      const agentOutsider = await registerAndLogin(outsider, password);
+      await joinHousehold(memberB, memberA);
+
+      const created = await agentA
+        .post('/api/expenses')
+        .send({
+          amount: 1200,
+          currency: 'ARS',
+          category: supermercado,
+          detail: 'Compra de A',
+          occurredAt: '2026-01-10',
+        })
+        .expect(201);
+
+      return { agentA, agentB, agentOutsider, expenseId: created.body.id as string };
+    }
+
+    it('says who recorded each Expense', async () => {
+      const { agentB, expenseId } = await twoMemberHouseholdWithOutsider();
+      const userA = await prisma.user.findUniqueOrThrow({ where: { email: memberA } });
+
+      const listed = await agentB.get('/api/expenses').expect(200);
+
+      expect(listed.body).toEqual([
+        expect.objectContaining({
+          id: expenseId,
+          recordedBy: { id: userA.id, name: 'expenses-e2e-household-a' },
+        }),
+      ]);
+      expect(listed.body[0]).not.toHaveProperty('visibility');
+    });
+
+    it("lets a member see, edit and delete another member's Expense", async () => {
+      const { agentB, expenseId } = await twoMemberHouseholdWithOutsider();
+
+      const listed = await agentB.get('/api/expenses').expect(200);
+      expect(listed.body.map((expense: { id: string }) => expense.id)).toEqual([expenseId]);
+
+      const updated = await agentB
+        .patch(`/api/expenses/${expenseId}`)
+        .send({ detail: 'Editado por B' })
+        .expect(200);
+      expect(updated.body).toMatchObject({ id: expenseId, detail: 'Editado por B' });
+
+      await agentB.delete(`/api/expenses/${expenseId}`).expect(204);
+      const remaining = await agentB.get('/api/expenses').expect(200);
+      expect(remaining.body).toEqual([]);
+    });
+
+    it("hides a Household's Expenses from a User of another Household", async () => {
+      const { agentA, agentOutsider, expenseId } = await twoMemberHouseholdWithOutsider();
+
+      const listed = await agentOutsider.get('/api/expenses').expect(200);
+      expect(listed.body).toEqual([]);
+
+      await agentOutsider
+        .patch(`/api/expenses/${expenseId}`)
+        .send({ detail: 'Intento ajeno' })
+        .expect(404);
+      await agentOutsider.delete(`/api/expenses/${expenseId}`).expect(404);
+
+      const stillThere = await agentA.get('/api/expenses').expect(200);
+      expect(stillThere.body).toEqual([
+        expect.objectContaining({ id: expenseId, detail: 'Compra de A' }),
+      ]);
+    });
+  });
+
   describe('POST /api/expenses', () => {
-    it('creates an expense for the authenticated user, forcing visibility, householdId and userId', async () => {
+    it("creates an expense recorded by the authenticated user in their Household, ignoring client-supplied householdId and userId", async () => {
       const agent = await registerAndLogin(
         'expenses-e2e-create@example.com',
         'correct-horse-battery',
       );
+      const otherAgent = await registerAndLogin(
+        'expenses-e2e-create-other@example.com',
+        'correct-horse-battery',
+      );
+      const other = await prisma.householdMember.findFirstOrThrow({
+        where: { user: { email: 'expenses-e2e-create-other@example.com' } },
+      });
 
       const response = await agent
         .post('/api/expenses')
@@ -74,35 +177,30 @@ describe('ExpensesController (e2e)', () => {
           category: supermercado,
           detail: 'Supermercado',
           occurredAt: '2026-01-10',
-          visibility: 'SHARED',
-          householdId: 'some-other-household',
-          userId: 'someone-else',
+          householdId: other.householdId,
+          userId: other.userId,
         })
         .expect(201);
 
+      const user = await prisma.user.findUniqueOrThrow({
+        where: { email: 'expenses-e2e-create@example.com' },
+      });
       expect(response.body).toMatchObject({
         amount: '1500.5',
         currency: 'ARS',
         category: { ...supermercado, name: 'Supermercado' },
         detail: 'Supermercado',
-        visibility: 'PERSONAL',
-        householdId: null,
+        recordedBy: { id: user.id, name: 'expenses-e2e-create' },
       });
+      expect(response.body).not.toHaveProperty('householdId');
       expect(
         new Date(response.body.occurredAt).toISOString().slice(0, 10),
       ).toBe('2026-01-10');
 
-      const user = await prisma.user.findUniqueOrThrow({
-        where: { email: 'expenses-e2e-create@example.com' },
-      });
-      expect(response.body.userId).toBe(user.id);
-
-      const created = await prisma.expense.findUniqueOrThrow({
-        where: { id: response.body.id },
-      });
-      expect(created.visibility).toBe('PERSONAL');
-      expect(created.householdId).toBeNull();
-      expect(created.userId).toBe(user.id);
+      const mine = await agent.get('/api/expenses').expect(200);
+      expect(mine.body).toHaveLength(1);
+      const theirs = await otherAgent.get('/api/expenses').expect(200);
+      expect(theirs.body).toEqual([]);
     });
 
     it('treats the Detail as optional, storing a blank one as null', async () => {
