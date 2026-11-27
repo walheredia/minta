@@ -21,7 +21,7 @@ const expenses: Expense[] = [
     occurredAt: "2026-01-20T00:00:00.000Z",
     createdAt: "2026-01-20T00:00:00.000Z",
     updatedAt: "2026-01-20T00:00:00.000Z",
-    userId: "user_1",
+    recordedBy: { id: "user_1", name: "walter" },
   },
 ]
 
@@ -33,7 +33,7 @@ describe("ExpensesManager", () => {
   it("loads and renders the expense list on mount", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, expenses) as Response)
 
-    render(<ExpensesManager />)
+    render(<ExpensesManager viewerId="user_1" />)
 
     await waitFor(() => {
       expect(screen.getByText("Supermercado")).toBeInTheDocument()
@@ -46,7 +46,7 @@ describe("ExpensesManager", () => {
       .mockResolvedValueOnce(jsonResponse(200, {}) as Response) // POST /api/auth/refresh
       .mockResolvedValueOnce(jsonResponse(200, expenses) as Response) // retried GET /api/expenses
 
-    render(<ExpensesManager />)
+    render(<ExpensesManager viewerId="user_1" />)
 
     await waitFor(() => {
       expect(screen.getByText("Supermercado")).toBeInTheDocument()
@@ -68,7 +68,7 @@ describe("ExpensesManager", () => {
       .mockResolvedValueOnce(jsonResponse(401, {}) as Response) // original GET /api/expenses
       .mockResolvedValueOnce(jsonResponse(401, {}) as Response) // POST /api/auth/refresh fails too
 
-    render(<ExpensesManager />)
+    render(<ExpensesManager viewerId="user_1" />)
 
     await waitFor(() => {
       expect(screen.getByText(/no pudimos cargar tus gastos/i)).toBeInTheDocument()

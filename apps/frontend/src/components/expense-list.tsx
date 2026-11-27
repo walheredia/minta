@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, type FormEvent } from "react"
-import { CircleAlert, Pencil, ReceiptText, Trash2 } from "lucide-react"
+import { CircleAlert, Pencil, ReceiptText, Trash2, UserRound } from "lucide-react"
 import {
   ExpenseClassificationFields,
   useExpenseClassification,
@@ -23,6 +23,8 @@ interface ExpenseListProps {
   referenceDate?: Date
   /** True while the initial list is being fetched: renders skeletons instead of the empty state. */
   loading?: boolean
+  /** The signed-in User: their own Expenses don't name who recorded them. */
+  viewerId: string
 }
 
 function toDateInputValue(occurredAt: string): string {
@@ -175,6 +177,18 @@ function TotalTile({ currency, label, total, count }: TotalTileProps) {
   )
 }
 
+// Names the Household member who recorded an Expense. Only rendered when it
+// wasn't the viewer, so a one-person Household never sees it.
+function RecordedByChip({ name }: { name: string }) {
+  return (
+    <span className="inline-flex max-w-28 shrink-0 items-center gap-1 rounded-full bg-muted px-1.5 leading-4 font-medium text-foreground/80">
+      <UserRound aria-hidden className="size-3 shrink-0" />
+      <span className="sr-only">Lo cargó </span>
+      <span className="truncate">{name}</span>
+    </span>
+  )
+}
+
 function CurrencyBadge({ currency }: { currency: Currency }) {
   return (
     <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
@@ -224,7 +238,14 @@ function countThisMonth(expenses: Expense[], currency: Currency, referenceDate: 
 
 // Two separate totals (ARS, USD) are shown side by side and never combined
 // or converted into one another — see ADR 0002.
-export function ExpenseList({ expenses, onEdit, onDelete, referenceDate, loading = false }: ExpenseListProps) {
+export function ExpenseList({
+  expenses,
+  onEdit,
+  onDelete,
+  referenceDate,
+  loading = false,
+  viewerId,
+}: ExpenseListProps) {
   const totals = totalsByCurrency(expenses, referenceDate)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null)
@@ -298,10 +319,13 @@ export function ExpenseList({ expenses, onEdit, onDelete, referenceDate, loading
                       <span className="col-start-1 row-start-1 truncate text-sm font-medium text-foreground">
                         {expense.category.name}
                       </span>
-                      <span className="col-start-1 row-start-2 flex min-w-0 items-baseline gap-1.5 text-xs text-muted-foreground">
+                      <span className="col-start-1 row-start-2 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                        {expense.recordedBy.id !== viewerId && (
+                          <RecordedByChip name={expense.recordedBy.name} />
+                        )}
                         {expense.detail && (
                           <>
-                            <span className="truncate">{expense.detail}</span>
+                            <span className="min-w-12 truncate">{expense.detail}</span>
                             <span aria-hidden>·</span>
                           </>
                         )}

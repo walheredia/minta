@@ -22,7 +22,7 @@ const expenses: Expense[] = [
     occurredAt: "2026-01-20T00:00:00.000Z",
     createdAt: "2026-01-20T00:00:00.000Z",
     updatedAt: "2026-01-20T00:00:00.000Z",
-    userId: "user_1",
+    recordedBy: { id: "user_1", name: "walter" },
   },
   {
     id: "2",
@@ -33,7 +33,7 @@ const expenses: Expense[] = [
     occurredAt: "2026-01-15T00:00:00.000Z",
     createdAt: "2026-01-15T00:00:00.000Z",
     updatedAt: "2026-01-15T00:00:00.000Z",
-    userId: "user_1",
+    recordedBy: { id: "user_1", name: "walter" },
   },
   {
     id: "3",
@@ -44,14 +44,18 @@ const expenses: Expense[] = [
     occurredAt: "2026-01-10T00:00:00.000Z",
     createdAt: "2026-01-10T00:00:00.000Z",
     updatedAt: "2026-01-10T00:00:00.000Z",
-    userId: "user_1",
+    recordedBy: { id: "user_1", name: "walter" },
   },
 ]
+
+/** The User looking at the list; the fixtures above were recorded by them. */
+const VIEWER_ID = "user_1"
 
 function noopHandlers() {
   return {
     onEdit: vi.fn().mockResolvedValue(null),
     onDelete: vi.fn().mockResolvedValue(false),
+    viewerId: VIEWER_ID,
   }
 }
 
@@ -96,7 +100,7 @@ describe("ExpenseList", () => {
       occurredAt: "2025-12-31T00:00:00.000Z",
       createdAt: "2025-12-31T00:00:00.000Z",
       updatedAt: "2025-12-31T00:00:00.000Z",
-      userId: "user_1",
+      recordedBy: { id: "user_1", name: "walter" },
     }
 
     render(
@@ -111,6 +115,28 @@ describe("ExpenseList", () => {
     expect(screen.getByTestId("total-ARS")).toHaveTextContent("1.500,25")
   })
 
+  it("names the Household member who recorded an Expense when it isn't the viewer", () => {
+    const byAna: Expense = {
+      ...expenses[0],
+      id: "ana_1",
+      category: systemCategory("cat_farmacia", "Farmacia"),
+      recordedBy: { id: "user_ana", name: "Ana" },
+    }
+
+    render(<ExpenseList expenses={[byAna, ...expenses]} {...noopHandlers()} />)
+
+    const anaRow = screen.getByText("Farmacia").closest("li")!
+    expect(within(anaRow).getByText("Ana")).toBeInTheDocument()
+    expect(within(anaRow).getByText(/lo cargó/i)).toBeInTheDocument()
+  })
+
+  it("doesn't name the viewer on their own Expenses", () => {
+    render(<ExpenseList expenses={expenses} {...noopHandlers()} />)
+
+    expect(screen.queryByText("walter")).not.toBeInTheDocument()
+    expect(screen.queryByText(/lo cargó/i)).not.toBeInTheDocument()
+  })
+
   it("shows an empty state when there are no expenses", () => {
     render(<ExpenseList expenses={[]} {...noopHandlers()} />)
 
@@ -122,7 +148,7 @@ describe("ExpenseList", () => {
   describe("deleting an expense", () => {
     it("asks for confirmation before deleting, without calling onDelete immediately", () => {
       const { onEdit, onDelete } = noopHandlers()
-      render(<ExpenseList expenses={expenses} onEdit={onEdit} onDelete={onDelete} />)
+      render(<ExpenseList expenses={expenses} onEdit={onEdit} onDelete={onDelete} viewerId={VIEWER_ID} />)
 
       fireEvent.click(screen.getByRole("button", { name: /eliminar supermercado/i }))
 
@@ -135,7 +161,7 @@ describe("ExpenseList", () => {
     it("calls onDelete with the expense id once the user confirms", async () => {
       const onEdit = vi.fn().mockResolvedValue(null)
       const onDelete = vi.fn().mockResolvedValue(true)
-      render(<ExpenseList expenses={expenses} onEdit={onEdit} onDelete={onDelete} />)
+      render(<ExpenseList expenses={expenses} onEdit={onEdit} onDelete={onDelete} viewerId={VIEWER_ID} />)
 
       fireEvent.click(screen.getByRole("button", { name: /eliminar supermercado/i }))
       fireEvent.click(screen.getByRole("button", { name: /^sí, eliminar$/i }))
@@ -147,7 +173,7 @@ describe("ExpenseList", () => {
 
     it("cancels the confirmation without calling onDelete", () => {
       const { onEdit, onDelete } = noopHandlers()
-      render(<ExpenseList expenses={expenses} onEdit={onEdit} onDelete={onDelete} />)
+      render(<ExpenseList expenses={expenses} onEdit={onEdit} onDelete={onDelete} viewerId={VIEWER_ID} />)
 
       fireEvent.click(screen.getByRole("button", { name: /eliminar supermercado/i }))
       fireEvent.click(screen.getByRole("button", { name: /cancelar/i }))
@@ -162,7 +188,7 @@ describe("ExpenseList", () => {
   describe("editing an expense", () => {
     it("shows an edit form pre-filled with the expense current values", () => {
       const { onEdit, onDelete } = noopHandlers()
-      render(<ExpenseList expenses={expenses} onEdit={onEdit} onDelete={onDelete} />)
+      render(<ExpenseList expenses={expenses} onEdit={onEdit} onDelete={onDelete} viewerId={VIEWER_ID} />)
 
       fireEvent.click(screen.getByRole("button", { name: /editar supermercado/i }))
 
@@ -183,7 +209,7 @@ describe("ExpenseList", () => {
       } as Response)
       const onEdit = vi.fn().mockResolvedValue({ ...expenses[0], category: combustible, detail: null })
       const onDelete = vi.fn().mockResolvedValue(false)
-      render(<ExpenseList expenses={expenses} onEdit={onEdit} onDelete={onDelete} />)
+      render(<ExpenseList expenses={expenses} onEdit={onEdit} onDelete={onDelete} viewerId={VIEWER_ID} />)
 
       fireEvent.click(screen.getByRole("button", { name: /editar supermercado/i }))
       const form = screen.getByRole("form", { name: /editar gasto/i })
@@ -209,7 +235,7 @@ describe("ExpenseList", () => {
 
     it("does not save an edit without a category", async () => {
       const { onEdit, onDelete } = noopHandlers()
-      render(<ExpenseList expenses={expenses} onEdit={onEdit} onDelete={onDelete} />)
+      render(<ExpenseList expenses={expenses} onEdit={onEdit} onDelete={onDelete} viewerId={VIEWER_ID} />)
 
       fireEvent.click(screen.getByRole("button", { name: /editar supermercado/i }))
       const form = screen.getByRole("form", { name: /editar gasto/i })
@@ -222,7 +248,7 @@ describe("ExpenseList", () => {
 
     it("exits edit mode without calling onEdit when cancelled", () => {
       const { onEdit, onDelete } = noopHandlers()
-      render(<ExpenseList expenses={expenses} onEdit={onEdit} onDelete={onDelete} />)
+      render(<ExpenseList expenses={expenses} onEdit={onEdit} onDelete={onDelete} viewerId={VIEWER_ID} />)
 
       fireEvent.click(screen.getByRole("button", { name: /editar supermercado/i }))
       const form = screen.getByRole("form", { name: /editar gasto/i })

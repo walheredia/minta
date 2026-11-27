@@ -20,9 +20,14 @@ function sortByOccurredAtDescending(expenses: Expense[]): Expense[] {
 }
 
 // Owns the client-side state for the `/gastos` screen: fetches the
-// authenticated user's expenses on mount and keeps the list in sync as new
+// Household's expenses on mount and keeps the list in sync as new
 // ones are added through `ExpenseForm`.
-export function ExpensesManager() {
+interface ExpensesManagerProps {
+  /** The signed-in User's id, so the list can tell their Expenses from other members'. */
+  viewerId: string
+}
+
+export function ExpensesManager({ viewerId }: ExpensesManagerProps) {
   const [expenses, setExpenses] = useState<Expense[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -127,6 +132,7 @@ export function ExpensesManager() {
           )}
 
           <ExpenseList
+            viewerId={viewerId}
             expenses={expenses}
             loading={loading}
             onEdit={handleEdit}
