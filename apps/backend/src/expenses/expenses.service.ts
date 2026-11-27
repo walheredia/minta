@@ -13,6 +13,8 @@ const expenseWithRelations = {
     systemCategory: categorySelect,
     householdCategory: categorySelect,
     user: { select: { id: true, name: true, email: true } },
+    cardholder: { select: { id: true, name: true, userId: true } },
+    statementLine: { select: { installmentNumber: true, installmentCount: true } },
   },
 } satisfies Prisma.ExpenseDefaultArgs;
 
@@ -28,24 +30,43 @@ function displayName(user: { name: string | null; email: string }): string {
 }
 
 /**
- * API shape of an Expense: the category and the recorder are embedded; FK
- * columns (category ids, userId, householdId) are not exposed.
+ * API shape of an Expense: the category, the recorder and, for imported
+ * Expenses, the Cardholder, Merchant and installment are embedded; FK
+ * columns (category ids, userId, householdId, cardholderId) are not exposed.
+ * `cardholder.userId` is the User the Cardholder is linked to, if any, so the
+ * client can tell the viewer's own card spending apart.
  */
 function toExpenseResponse(expense: ExpenseWithRelations) {
   const {
     systemCategory,
     householdCategory,
     user,
+    cardholder,
+    statementLine,
+    merchantKey,
+    merchantName,
     systemCategoryId: _systemCategoryId,
     householdCategoryId: _householdCategoryId,
     userId: _userId,
     householdId: _householdId,
+    cardholderId: _cardholderId,
     ...rest
   } = expense;
   const category = systemCategory
     ? { ...systemCategory, source: 'SYSTEM' as const }
     : { ...householdCategory!, source: 'HOUSEHOLD' as const };
-  return { ...rest, category, recordedBy: { id: user.id, name: displayName(user) } };
+  const installment =
+    statementLine?.installmentNumber != null && statementLine.installmentCount != null
+      ? { number: statementLine.installmentNumber, count: statementLine.installmentCount }
+      : null;
+  return {
+    ...rest,
+    category,
+    recordedBy: { id: user.id, name: displayName(user) },
+    cardholder,
+    merchant: merchantName ? { key: merchantKey, name: merchantName } : null,
+    installment,
+  };
 }
 
 /**

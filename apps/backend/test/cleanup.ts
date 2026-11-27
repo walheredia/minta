@@ -12,10 +12,21 @@ export async function deleteTestUsers(prisma: PrismaService, emailFragment: stri
   });
   const householdIds = households.map((household) => household.id);
 
+  const inHouseholds = { householdId: { in: householdIds } };
+
+  // Statement Import data, children before parents.
+  await prisma.statementLine.deleteMany({ where: { statementImport: inHouseholds } });
   await prisma.expense.deleteMany({
-    where: { OR: [{ user: userWhere }, { householdId: { in: householdIds } }] },
+    where: { OR: [{ user: userWhere }, inHouseholds] },
   });
-  await prisma.householdExpenseCategory.deleteMany({ where: { householdId: { in: householdIds } } });
+  await prisma.upcomingInstallment.deleteMany({ where: inHouseholds });
+  await prisma.merchantRule.deleteMany({ where: inHouseholds });
+  await prisma.card.deleteMany({ where: { cardAccount: inHouseholds } });
+  await prisma.cardAccount.deleteMany({ where: inHouseholds });
+  await prisma.cardholder.deleteMany({ where: inHouseholds });
+  await prisma.statementImport.deleteMany({ where: inHouseholds });
+
+  await prisma.householdExpenseCategory.deleteMany({ where: inHouseholds });
   await prisma.refreshToken.deleteMany({ where: { user: userWhere } });
   await prisma.householdMember.deleteMany({ where: { householdId: { in: householdIds } } });
   await prisma.household.deleteMany({ where: { id: { in: householdIds } } });

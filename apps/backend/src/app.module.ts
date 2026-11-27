@@ -5,9 +5,16 @@ import { AuthModule } from './auth/auth.module.js';
 import { ExpenseCategoriesModule } from './expense-categories/expense-categories.module.js';
 import { ExpensesModule } from './expenses/expenses.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { StatementImportsModule } from './statement-imports/statement-imports.module.js';
 
 @Module({
-  imports: [PrismaModule, AuthModule, ExpenseCategoriesModule, ExpensesModule],
+  imports: [
+    PrismaModule,
+    AuthModule,
+    ExpenseCategoriesModule,
+    ExpensesModule,
+    StatementImportsModule,
+  ],
   controllers: [AppController],
   providers: [AppService],
 })

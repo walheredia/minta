@@ -1,0 +1,143 @@
+import { fireEvent, render, screen, within } from "@testing-library/react"
+import { describe, expect, it, vi } from "vitest"
+import { StatementImportCards } from "./statement-import-cards"
+import type { StatementImport } from "@/lib/statement-imports"
+
+function anImport(overrides: Partial<StatementImport>): StatementImport {
+  return {
+    id: "imp_1",
+    status: "PROCESSING",
+    fileName: "resumen-galicia.pdf",
+    failureReason: null,
+    createdAt: "2026-11-28T12:00:00.000Z",
+    finishedAt: null,
+    statement: null,
+    summary: null,
+    created: { cardAccounts: [], cards: [], cardholders: [] },
+    ...overrides,
+  }
+}
+
+const completed = anImport({
+  status: "COMPLETED",
+  finishedAt: "2026-11-28T12:01:00.000Z",
+  statement: {
+    cardAccount: { id: "acc_1", issuer: "Galicia", alias: null, displayName: "Visa Galicia" },
+    closingDate: "2026-11-28",
+    dueDate: "2026-12-10",
+  },
+  summary: {
+    expenseCount: 23,
+    pendingReviewCount: 0,
+    totals: { ARS: "99800.50", USD: "1.99" },
+    refunds: [{ merchantName: "Crédito promoción", date: "2026-11-15", amount: "3000", currency: "ARS" }],
+  },
+  created: {
+    cardAccounts: [{ id: "acc_1", issuer: "Galicia", displayName: "Visa Galicia" }],
+    cards: [{ id: "card_1", label: "Visa Gold", lastFour: "1234", cardholderName: "Ana Perez", additional: false }],
+    cardholders: [{ id: "holder_1", name: "Ana Perez" }],
+  },
+})
+
+function renderCards(imports: StatementImport[]) {
+  const onDismiss = vi.fn()
+  const onRetry = vi.fn()
+  render(<StatementImportCards imports={imports} onDismiss={onDismiss} onRetry={onRetry} />)
+  return { onDismiss, onRetry }
+}
+
+describe("StatementImportCards", () => {
+  it("renders nothing when there are no active imports", () => {
+    const { container } = render(
+      <StatementImportCards imports={[]} onDismiss={vi.fn()} onRetry={vi.fn()} />
+    )
+
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  it("says the Statement is being read, with its file name", () => {
+    renderCards([anImport({})])
+
+    const card = screen.getByRole("status")
+    expect(within(card).getByText("Leyendo tu resumen…")).toBeInTheDocument()
+    expect(within(card).getByText("resumen-galicia.pdf")).toBeInTheDocument()
+  })
+
+  it("summarizes a completed import and announces what is new", () => {
+    renderCards([completed])
+
+    expect(screen.getByText("Visa Galicia · cierre 28/11 · 23 gastos")).toBeInTheDocument()
+    expect(screen.getByText("Nuevo: Visa Galicia, Ana Perez")).toBeInTheDocument()
+    expect(screen.getByText(/una devolución de \$\s?3\.000,00 no se cargó como gasto/i)).toBeInTheDocument()
+  })
+
+  it("doesn't repeat the Cards of a new Card Account, only how many it has", () => {
+    renderCards([
+      {
+        ...completed,
+        created: {
+          cardAccounts: [{ id: "acc_2", issuer: "BBVA", displayName: "Visa BBVA" }],
+          cards: [
+            { id: "c1", label: "Visa Gold", lastFour: null, cardholderName: "Maria Lopez", additional: false },
+            { id: "c2", label: "Visa Gold", lastFour: null, cardholderName: "Pedro Lopez", additional: true },
+          ],
+          cardholders: [
+            { id: "h1", name: "Maria Lopez" },
+            { id: "h2", name: "Pedro Lopez" },
+          ],
+        },
+      },
+    ])
+
+    expect(screen.getByText("Nuevo: Visa BBVA (2 tarjetas), Maria Lopez, Pedro Lopez")).toBeInTheDocument()
+  })
+
+  it("announces a new Card on a known Card Account", () => {
+    renderCards([
+      {
+        ...completed,
+        created: {
+          cardAccounts: [],
+          cards: [{ id: "c3", label: "Visa Gold", lastFour: "9876", cardholderName: "Ana Perez", additional: true }],
+          cardholders: [],
+        },
+      },
+    ])
+
+    expect(screen.getByText("Nuevo: Visa Gold ••9876")).toBeInTheDocument()
+  })
+
+  it("lets the User dismiss a completed import", () => {
+    const { onDismiss } = renderCards([completed])
+
+    fireEvent.click(screen.getByRole("button", { name: "Ocultar Visa Galicia · cierre 28/11 · 23 gastos" }))
+
+    expect(onDismiss).toHaveBeenCalledWith("imp_1")
+  })
+
+  it("explains a failure in plain words and offers to try again", () => {
+    const { onRetry, onDismiss } = renderCards([
+      anImport({
+        status: "FAILED",
+        failureReason: "No pudimos leer el resumen. Probá otra vez en un rato.",
+      }),
+    ])
+
+    const card = screen.getByRole("alert")
+    expect(within(card).getByText("No pudimos importar el resumen")).toBeInTheDocument()
+    expect(within(card).getByText("resumen-galicia.pdf")).toBeInTheDocument()
+    expect(within(card).getByText("No pudimos leer el resumen. Probá otra vez en un rato.")).toBeInTheDocument()
+
+    fireEvent.click(within(card).getByRole("button", { name: "Reintentar" }))
+    expect(onRetry).toHaveBeenCalled()
+
+    fireEvent.click(within(card).getByRole("button", { name: /ocultar/i }))
+    expect(onDismiss).toHaveBeenCalledWith("imp_1")
+  })
+
+  it("stacks one card per import", () => {
+    renderCards([anImport({ id: "a" }), completed])
+
+    expect(screen.getAllByRole("listitem")).toHaveLength(2)
+  })
+})

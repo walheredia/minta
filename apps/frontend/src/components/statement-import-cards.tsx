@@ -1,0 +1,134 @@
+"use client"
+
+import { CircleAlert, CircleCheck, LoaderCircle, X } from "lucide-react"
+import type { ReactNode } from "react"
+import { cn } from "cn"
+import { Button } from "@/components/ui/button"
+import { importHeadline, importNews, type StatementImport } from "@/lib/statement-imports"
+
+interface StatementImportCardsProps {
+  imports: StatementImport[]
+  className?: string
+  /** Hides a finished import's card. */
+  onDismiss: (id: string) => void
+  /** Re-opens the file picker: the original file is never kept (ADR 0008). */
+  onRetry: () => void
+}
+
+interface StatusRowProps {
+  icon: ReactNode
+  title: string
+  meta: ReactNode
+  role: "status" | "alert"
+  actions?: ReactNode
+}
+
+// One compact row per import: state icon, a one-line headline, muted
+// details beneath, and at most a couple of actions on the right (DESIGN.md,
+// "Async job status card").
+function StatusRow({ icon, title, meta, role, actions }: StatusRowProps) {
+  return (
+    <li className="animate-in fade-in slide-in-from-bottom-2 duration-200 motion-reduce:animate-none">
+      <div
+        role={role}
+        className="flex items-start gap-3 rounded-xl bg-card px-4 py-3 shadow-xs ring-1 ring-foreground/10 dark:shadow-none"
+      >
+        <span className="mt-0.5 shrink-0">{icon}</span>
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <p className="truncate text-sm font-medium text-foreground">{title}</p>
+          <div className="flex flex-col gap-0.5 text-xs text-muted-foreground">{meta}</div>
+        </div>
+        {actions && <div className="-my-1 flex shrink-0 items-center gap-1">{actions}</div>}
+      </div>
+    </li>
+  )
+}
+
+function DismissButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-lg"
+      className="size-10 text-muted-foreground pointer-fine:size-8"
+      aria-label={`Ocultar ${label}`}
+      onClick={onClick}
+    >
+      <X />
+    </Button>
+  )
+}
+
+function ImportCard({ statementImport, onDismiss, onRetry }: { statementImport: StatementImport } & Omit<StatementImportCardsProps, "imports" | "className">) {
+  const { id, status, fileName } = statementImport
+
+  if (status === "FAILED") {
+    return (
+      <StatusRow
+        role="alert"
+        icon={<CircleAlert aria-hidden className="size-4 text-destructive" />}
+        title="No pudimos importar el resumen"
+        meta={
+          <>
+            <p className="truncate">{fileName}</p>
+            <p>{statementImport.failureReason}</p>
+            <Button
+              type="button"
+              variant="outline"
+              className="mt-2 h-10 self-start pointer-fine:h-8"
+              onClick={onRetry}
+            >
+              Reintentar
+            </Button>
+          </>
+        }
+        actions={<DismissButton label={`el error de ${fileName}`} onClick={() => onDismiss(id)} />}
+      />
+    )
+  }
+
+  const headline = importHeadline(statementImport)
+  if (status === "PROCESSING" || !headline) {
+    return (
+      <StatusRow
+        role="status"
+        icon={
+          <LoaderCircle aria-hidden className="size-4 animate-spin text-primary motion-reduce:animate-none" />
+        }
+        title="Leyendo tu resumen…"
+        meta={<p className="truncate">{fileName}</p>}
+      />
+    )
+  }
+
+  // COMPLETED (review and passwords arrive with their own tickets).
+  return (
+    <StatusRow
+      role="status"
+      icon={<CircleCheck aria-hidden className="size-4 text-primary" />}
+      title={headline}
+      meta={importNews(statementImport).map((line) => (
+        <p key={line}>{line}</p>
+      ))}
+      actions={<DismissButton label={headline} onClick={() => onDismiss(id)} />}
+    />
+  )
+}
+
+/** Status cards for the Household's active Statement Imports, newest first. */
+export function StatementImportCards({ imports, onDismiss, onRetry, className }: StatementImportCardsProps) {
+  if (imports.length === 0) return null
+
+  return (
+    <ul aria-label="Importaciones de resúmenes" className={cn("flex flex-col gap-2", className)}>
+      {imports.map((statementImport) => (
+        <ImportCard
+          key={statementImport.id}
+          statementImport={statementImport}
+          onDismiss={onDismiss}
+          onRetry={onRetry}
+        />
+      ))}
+    </ul>
+  )
+}

@@ -177,13 +177,27 @@ function TotalTile({ currency, label, total, count }: TotalTileProps) {
   )
 }
 
-// Names the Household member who recorded an Expense. Only rendered when it
-// wasn't the viewer, so a one-person Household never sees it.
-function RecordedByChip({ name }: { name: string }) {
+/**
+ * The person behind an Expense, when it isn't the viewer: the Cardholder who
+ * spent an imported Expense, else the member who recorded it.
+ */
+function personOf(expense: Expense, viewerId: string): { name: string; role: "spent" | "recorded" } | null {
+  if (expense.cardholder) {
+    return expense.cardholder.userId === viewerId ? null : { name: expense.cardholder.name, role: "spent" }
+  }
+  return expense.recordedBy.id === viewerId ? null : { name: expense.recordedBy.name, role: "recorded" }
+}
+
+// Names the person behind an Expense. Only rendered when it isn't the viewer,
+// so a one-person Household entering Expenses by hand never sees it.
+function PersonChip({ expense, viewerId }: { expense: Expense; viewerId: string }) {
+  const person = personOf(expense, viewerId)
+  if (!person) return null
+  const { name, role } = person
   return (
     <span className="inline-flex max-w-28 shrink-0 items-center gap-1 rounded-full bg-muted px-1.5 leading-4 font-medium text-foreground/80">
       <UserRound aria-hidden className="size-3 shrink-0" />
-      <span className="sr-only">Lo cargó </span>
+      <span className="sr-only">{role === "spent" ? "Lo gastó " : "Lo cargó "}</span>
       <span className="truncate">{name}</span>
     </span>
   )
@@ -320,9 +334,7 @@ export function ExpenseList({
                         {expense.category.name}
                       </span>
                       <span className="col-start-1 row-start-2 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-                        {expense.recordedBy.id !== viewerId && (
-                          <RecordedByChip name={expense.recordedBy.name} />
-                        )}
+                        <PersonChip expense={expense} viewerId={viewerId} />
                         {expense.detail && (
                           <>
                             <span className="min-w-12 truncate">{expense.detail}</span>

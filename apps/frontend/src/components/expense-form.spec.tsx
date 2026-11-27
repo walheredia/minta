@@ -23,6 +23,7 @@ const created: Expense = {
   createdAt: "2026-01-10T00:00:00.000Z",
   updatedAt: "2026-01-10T00:00:00.000Z",
   recordedBy: { id: "user_1", name: "walter" },
+  cardholder: null,
 }
 
 /** Types into "Tipo de gasto" and picks the suggestion served by the (mocked) search. */

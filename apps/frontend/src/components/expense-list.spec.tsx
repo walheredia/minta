@@ -23,6 +23,7 @@ const expenses: Expense[] = [
     createdAt: "2026-01-20T00:00:00.000Z",
     updatedAt: "2026-01-20T00:00:00.000Z",
     recordedBy: { id: "user_1", name: "walter" },
+    cardholder: null,
   },
   {
     id: "2",
@@ -34,6 +35,7 @@ const expenses: Expense[] = [
     createdAt: "2026-01-15T00:00:00.000Z",
     updatedAt: "2026-01-15T00:00:00.000Z",
     recordedBy: { id: "user_1", name: "walter" },
+    cardholder: null,
   },
   {
     id: "3",
@@ -45,6 +47,7 @@ const expenses: Expense[] = [
     createdAt: "2026-01-10T00:00:00.000Z",
     updatedAt: "2026-01-10T00:00:00.000Z",
     recordedBy: { id: "user_1", name: "walter" },
+    cardholder: null,
   },
 ]
 
@@ -101,6 +104,7 @@ describe("ExpenseList", () => {
       createdAt: "2025-12-31T00:00:00.000Z",
       updatedAt: "2025-12-31T00:00:00.000Z",
       recordedBy: { id: "user_1", name: "walter" },
+      cardholder: null,
     }
 
     render(
@@ -121,6 +125,7 @@ describe("ExpenseList", () => {
       id: "ana_1",
       category: systemCategory("cat_farmacia", "Farmacia"),
       recordedBy: { id: "user_ana", name: "Ana" },
+      cardholder: null,
     }
 
     render(<ExpenseList expenses={[byAna, ...expenses]} {...noopHandlers()} />)
@@ -128,6 +133,35 @@ describe("ExpenseList", () => {
     const anaRow = screen.getByText("Farmacia").closest("li")!
     expect(within(anaRow).getByText("Ana")).toBeInTheDocument()
     expect(within(anaRow).getByText(/lo cargó/i)).toBeInTheDocument()
+  })
+
+  it("names the Cardholder who spent an imported Expense", () => {
+    const anaCard: Expense = {
+      ...expenses[0],
+      id: "card_1",
+      category: systemCategory("cat_calzado", "Calzado"),
+      cardholder: { id: "holder_ana", name: "Ana Perez", userId: null },
+    }
+
+    render(<ExpenseList expenses={[anaCard, ...expenses]} {...noopHandlers()} />)
+
+    const row = screen.getByText("Calzado").closest("li")!
+    expect(within(row).getByText("Ana Perez")).toBeInTheDocument()
+    expect(within(row).getByText(/lo gastó/i)).toBeInTheDocument()
+    expect(within(row).queryByText(/lo cargó/i)).not.toBeInTheDocument()
+  })
+
+  it("doesn't name the viewer as the Cardholder of their own card spending", () => {
+    const mine: Expense = {
+      ...expenses[0],
+      id: "card_2",
+      category: systemCategory("cat_calzado", "Calzado"),
+      cardholder: { id: "holder_me", name: "Walter Heredia", userId: VIEWER_ID },
+    }
+
+    render(<ExpenseList expenses={[mine]} {...noopHandlers()} />)
+
+    expect(screen.queryByText("Walter Heredia")).not.toBeInTheDocument()
   })
 
   it("doesn't name the viewer on their own Expenses", () => {
