@@ -9,6 +9,7 @@ const NOTE_SEEN_KEY = "minta:statement-import-note-seen"
 
 export const NOT_A_PDF_MESSAGE = "Por ahora podés importar resúmenes en PDF."
 const UPLOAD_FAILED_MESSAGE = "No pudimos subir el resumen. Probá otra vez."
+const PASSWORD_FAILED_MESSAGE = "No pudimos abrir el PDF. Probá otra vez."
 const OFFLINE_MESSAGE = "Sin conexión con el servidor. Revisá tu internet y probá otra vez."
 
 // "Has this browser already imported a Statement?" lives in localStorage: the
@@ -42,12 +43,12 @@ function isPdf(file: File): boolean {
   return file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")
 }
 
-async function errorMessageOf(response: Response): Promise<string> {
+async function errorMessageOf(response: Response, fallback = UPLOAD_FAILED_MESSAGE): Promise<string> {
   try {
     const body = (await response.json()) as { message?: unknown }
-    return typeof body.message === "string" ? body.message : UPLOAD_FAILED_MESSAGE
+    return typeof body.message === "string" ? body.message : fallback
   } catch {
-    return UPLOAD_FAILED_MESSAGE
+    return fallback
   }
 }
 
@@ -137,6 +138,25 @@ export function useStatementImports({
     }
   }
 
+  /**
+   * Sends the password of an import's encrypted PDF. Resolves to the error
+   * to show (wrong password, offline…) or null once the import resumes.
+   */
+  async function submitPassword(id: string, password: string): Promise<string | null> {
+    try {
+      const response = await apiFetch(`/api/statement-imports/${id}/password`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password }),
+      })
+      if (!response.ok) return await errorMessageOf(response, PASSWORD_FAILED_MESSAGE)
+      await refresh()
+      return null
+    } catch {
+      return OFFLINE_MESSAGE
+    }
+  }
+
   function dismiss(id: string) {
     setImports((previous) => previous.filter((item) => item.id !== id))
     void apiFetch(`/api/statement-imports/${id}/dismiss`, { method: "POST" }).catch(() => undefined)
@@ -146,5 +166,5 @@ export function useStatementImports({
     inputRef.current?.click()
   }
 
-  return { imports, uploading, uploadError, showNote: !noteSeen, inputRef, upload, dismiss, openPicker }
+  return { imports, uploading, uploadError, showNote: !noteSeen, inputRef, upload, submitPassword, dismiss, openPicker }
 }

@@ -42,14 +42,14 @@ const completed = anImport({
 function renderCards(imports: StatementImport[]) {
   const onDismiss = vi.fn()
   const onRetry = vi.fn()
-  render(<StatementImportCards imports={imports} onDismiss={onDismiss} onRetry={onRetry} />)
+  render(<StatementImportCards imports={imports} onDismiss={onDismiss} onRetry={onRetry} onSubmitPassword={vi.fn()} />)
   return { onDismiss, onRetry }
 }
 
 describe("StatementImportCards", () => {
   it("renders nothing when there are no active imports", () => {
     const { container } = render(
-      <StatementImportCards imports={[]} onDismiss={vi.fn()} onRetry={vi.fn()} />
+      <StatementImportCards imports={[]} onDismiss={vi.fn()} onRetry={vi.fn()} onSubmitPassword={vi.fn()} />
     )
 
     expect(container).toBeEmptyDOMElement()

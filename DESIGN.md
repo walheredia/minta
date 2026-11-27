@@ -166,6 +166,7 @@ Used for work that runs in the background while the User keeps using the screen 
 - **States**: each is told by icon **and** text, never color alone.
   - *Running*: `LoaderCircle` spinning in `text-primary` (`motion-reduce:` static), a present-tense headline ("Leyendo tu resumen…") and what it works on (the file name). No actions. `role="status"`.
   - *Done*: `CircleCheck` in `text-primary`, the result as the headline ("Visa Galicia · cierre 28/11 · 23 gastos") and what else happened beneath, one line each ("Nuevo: …"). Dismissable. `role="status"`.
+  - *Waiting for the User*: `LockKeyhole` in `text-primary`, a headline that says what's missing ("Tu PDF tiene contraseña"), the file name, then the input it needs inline (a labelled `h-10` field with the primary action beside it, "Abrir"). An error stays inline under the field (`CircleAlert`, `text-destructive`, `role="alert"`, field `aria-invalid`) and the field is cleared. Not dismissable. No live-region role on the card: it holds a form.
   - *Failed*: `CircleAlert` in `text-destructive`, "No pudimos importar el resumen", then the file name, the reason in plain words, and the way out ("Reintentar"). Dismissable. `role="alert"`.
   - Lists in the details don't repeat themselves: summarize ("Visa BBVA (2 tarjetas)") instead of listing labels that read the same.
 - **Updates**: the client polls while a job runs (about every 3 s) and stops when none does. When a job finishes and changed data, the affected view reloads in place, without skeletons.

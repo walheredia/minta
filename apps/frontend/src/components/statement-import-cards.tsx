@@ -1,8 +1,9 @@
 "use client"
 
-import { CircleAlert, CircleCheck, LoaderCircle, X } from "lucide-react"
+import { CircleAlert, CircleCheck, LoaderCircle, LockKeyhole, X } from "lucide-react"
 import type { ReactNode } from "react"
 import { cn } from "cn"
+import { StatementImportPasswordForm } from "@/components/statement-import-password-form"
 import { Button } from "@/components/ui/button"
 import { importHeadline, importNews, type StatementImport } from "@/lib/statement-imports"
 
@@ -13,13 +14,16 @@ interface StatementImportCardsProps {
   onDismiss: (id: string) => void
   /** Re-opens the file picker: the original file is never kept (ADR 0008). */
   onRetry: () => void
+  /** Sends an encrypted PDF's password; resolves to the error to show, or null. */
+  onSubmitPassword: (id: string, password: string) => Promise<string | null>
 }
 
 interface StatusRowProps {
   icon: ReactNode
   title: string
   meta: ReactNode
-  role: "status" | "alert"
+  /** Omitted for a card the User acts on (a live region mustn't hold a form). */
+  role?: "status" | "alert"
   actions?: ReactNode
 }
 
@@ -59,8 +63,23 @@ function DismissButton({ label, onClick }: { label: string; onClick: () => void 
   )
 }
 
-function ImportCard({ statementImport, onDismiss, onRetry }: { statementImport: StatementImport } & Omit<StatementImportCardsProps, "imports" | "className">) {
+function ImportCard({ statementImport, onDismiss, onRetry, onSubmitPassword }: { statementImport: StatementImport } & Omit<StatementImportCardsProps, "imports" | "className">) {
   const { id, status, fileName } = statementImport
+
+  if (status === "NEEDS_PASSWORD") {
+    return (
+      <StatusRow
+        icon={<LockKeyhole aria-hidden className="size-4 text-primary" />}
+        title="Tu PDF tiene contraseña"
+        meta={
+          <>
+            <p className="truncate">{fileName}</p>
+            <StatementImportPasswordForm onSubmit={(password) => onSubmitPassword(id, password)} />
+          </>
+        }
+      />
+    )
+  }
 
   if (status === "FAILED") {
     return (
@@ -116,17 +135,18 @@ function ImportCard({ statementImport, onDismiss, onRetry }: { statementImport: 
 }
 
 /** Status cards for the Household's active Statement Imports, newest first. */
-export function StatementImportCards({ imports, onDismiss, onRetry, className }: StatementImportCardsProps) {
+export function StatementImportCards({ imports, onDismiss, onRetry, onSubmitPassword, className }: StatementImportCardsProps) {
   if (imports.length === 0) return null
 
   return (
-    <ul aria-label="Importaciones de resúmenes" className={cn("flex flex-col gap-2", className)}>
+    <ul aria-label="Importaciones de resúmenes" className={cn("flex min-w-0 flex-col gap-2", className)}>
       {imports.map((statementImport) => (
         <ImportCard
           key={statementImport.id}
           statementImport={statementImport}
           onDismiss={onDismiss}
           onRetry={onRetry}
+          onSubmitPassword={onSubmitPassword}
         />
       ))}
     </ul>
