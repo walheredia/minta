@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { householdIdOf } from '../households/household-of.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { StatementImportQuota } from './import-quota.js';
 import { StatementImportPipeline } from './pipeline/import-pipeline.js';
 import {
   statementImportWithResult,
@@ -27,6 +28,7 @@ export class StatementImportsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly pipeline: StatementImportPipeline,
+    private readonly quota: StatementImportQuota,
   ) {}
 
   /**
@@ -39,6 +41,7 @@ export class StatementImportsService {
     const groups = groupUploads(files);
 
     const householdId = await householdIdOf(this.prisma, userId);
+    await this.quota.assertAvailable(householdId, { pdf: uploads.length, images: 0 });
     const created = [];
     for (const group of groups) {
       const statementImport = await this.prisma.statementImport.create({
@@ -105,6 +108,28 @@ export class StatementImportsService {
     });
     if (!statementImport) throw new NotFoundException();
     return toStatementImportResponse(statementImport);
+  }
+
+  /** `{ pdf, images, resetsOn }`: what the Household spent of this month's quota. */
+  async quotaUsage(userId: string) {
+    return this.quota.usage(await householdIdOf(this.prisma, userId));
+  }
+
+  /**
+   * Re-running a FAILED import needs its file, which is never kept (ADR
+   * 0008): the answer is always a 409 and the UI re-opens the picker.
+   */
+  async retry(userId: string, id: string): Promise<never> {
+    const householdId = await householdIdOf(this.prisma, userId);
+    const statementImport = await this.prisma.statementImport.findFirst({
+      where: { id, householdId },
+      select: { status: true },
+    });
+    if (!statementImport) throw new NotFoundException();
+    if (statementImport.status !== 'FAILED') {
+      throw new ConflictException('Esta importación no falló.');
+    }
+    throw new ConflictException('No guardamos el archivo: volvé a subir el resumen.');
   }
 
   /** Hides a finished import's status card. */

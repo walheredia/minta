@@ -4,7 +4,9 @@ import { PrismaModule } from '../prisma/prisma.module.js';
 import { ClaudeStatementExtractor } from './extractor/claude-statement-extractor.js';
 import { FakeStatementExtractor } from './extractor/fake-statement-extractor.js';
 import { STATEMENT_EXTRACTOR, type StatementExtractor } from './extractor/statement-extractor.js';
+import { StatementImportQuota } from './import-quota.js';
 import { StatementImportPipeline } from './pipeline/import-pipeline.js';
+import { InterruptedImports } from './pipeline/interrupted-imports.js';
 import { StatementImportsController } from './statement-imports.controller.js';
 import { StatementImportsService } from './statement-imports.service.js';
 import { UpcomingInstallmentsController } from './upcoming-installments.controller.js';
@@ -26,6 +28,8 @@ function statementExtractorFromEnv(): StatementExtractor {
   providers: [
     StatementImportsService,
     StatementImportPipeline,
+    StatementImportQuota,
+    InterruptedImports,
     { provide: STATEMENT_EXTRACTOR, useFactory: statementExtractorFromEnv },
   ],
 })
