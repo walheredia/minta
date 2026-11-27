@@ -4,12 +4,19 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Installment lines create one Expense each with the ADR 0007 dates and the "cuota n/m" Detail
-- [ ] Upcoming Installments are created for remaining installments (not counted in totals), without duplicates, in the line's Currency
-- [ ] The Statement's per-month "cuotas a vencer" figures (month, Currency, amount) are stored with the import
-- [ ] Next Statement's installment matching (Card Account, merchant key, purchase date, count, number) consumes the Upcoming Installment; first seen mid-plan creates only later ones
-- [ ] PENDING Upcoming Installments expected on or before the imported closing month that didn't appear become MISSING
-- [ ] Undoing an import restores the Upcoming Installments it consumed and deletes those it created
-- [ ] e2e at the HTTP seam with two consecutive fixture Statements
+- [x] Installment lines create one Expense each with the ADR 0007 dates and the "cuota n/m" Detail
+- [x] Upcoming Installments are created for remaining installments (not counted in totals), without duplicates, in the line's Currency
+- [x] The Statement's per-month "cuotas a vencer" figures (month, Currency, amount) are stored with the import
+- [x] Next Statement's installment matching (Card Account, merchant key, purchase date, count, number) consumes the Upcoming Installment; first seen mid-plan creates only later ones
+- [x] PENDING Upcoming Installments expected on or before the imported closing month that didn't appear become MISSING
+- [x] Undoing an import restores the Upcoming Installments it consumed and deletes those it created
+- [x] e2e at the HTTP seam with two consecutive fixture Statements
+
+**Notes from implementation:**
+
+- A billed Upcoming Installment becomes `BILLED` (new status) and keeps `consumedByStatementImportId`. `markedMissingByStatementImportId` records which import flagged one as MISSING, so undo can restore it. A MISSING one that shows up late is still consumed.
+- Undo is `undoInstallments(tx, importId)` in `apps/backend/src/statement-imports/pipeline/installments-step.ts`. Ticket 03's `DELETE /api/statement-imports/:id` must call it inside its transaction. The undo e2e drives that hook directly until the endpoint exists.
+- `GET /api/upcoming-installments` lists the Household's PENDING and MISSING ones (for ticket 06).
+- An installment line without a purchase date still becomes its Expense, but can't be reconciled or create later installments.

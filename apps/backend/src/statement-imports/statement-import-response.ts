@@ -1,4 +1,5 @@
 import { Prisma } from '../generated/prisma/client.js';
+import { toUpcomingInstallmentResponse, upcomingInstallmentOrder } from './upcoming-installment-response.js';
 
 const orderOfCreation = [{ createdAt: 'asc' as const }, { id: 'asc' as const }];
 const cardsInOrder = { orderBy: orderOfCreation } as const;
@@ -12,6 +13,7 @@ export const statementImportWithResult = {
     createdCardholders: { orderBy: orderOfCreation },
     lines: { where: { kind: 'REFUND' as const }, orderBy: [{ date: 'asc' as const }, { id: 'asc' as const }] },
     expenses: { select: { amount: true, currency: true, pendingReview: true } },
+    createdUpcomingInstallments: { orderBy: upcomingInstallmentOrder },
   },
 } satisfies Prisma.StatementImportDefaultArgs;
 
@@ -73,6 +75,8 @@ export function toStatementImportResponse(statementImport: StatementImportWithRe
           },
           closingDate: isoDate(statementImport.closingDate),
           dueDate: isoDate(statementImport.dueDate),
+          // The "cuotas a vencer" section as declared: per-month aggregates.
+          upcomingInstallmentTotals: statementImport.upcomingInstallmentTotals,
         }
       : null,
     summary: extracted
@@ -105,6 +109,7 @@ export function toStatementImportResponse(statementImport: StatementImportWithRe
         id: cardholder.id,
         name: cardholder.name,
       })),
+      upcomingInstallments: statementImport.createdUpcomingInstallments.map(toUpcomingInstallmentResponse),
     },
   };
 }
