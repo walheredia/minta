@@ -30,7 +30,7 @@ export class ExpensesController {
 
   @Get()
   findAll(@Req() request: RequestWithUser) {
-    return this.expensesService.findAllForUser(request.user!.id);
+    return this.expensesService.findAllForHousehold(request.user!.id);
   }
 
   @Patch(':id')

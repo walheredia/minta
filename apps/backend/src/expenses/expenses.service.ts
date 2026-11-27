@@ -1,41 +1,57 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '../generated/prisma/client.js';
 import { ExpenseCategoriesService } from '../expense-categories/expense-categories.service.js';
+import { householdIdOf } from '../households/household-of.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateExpenseDto } from './create-expense.schema.js';
 import { UpdateExpenseDto } from './update-expense.schema.js';
 
 const categorySelect = { select: { id: true, name: true } } as const;
 
-const expenseWithCategory = {
+const expenseWithRelations = {
   include: {
     systemCategory: categorySelect,
     householdCategory: categorySelect,
+    user: { select: { id: true, name: true, email: true } },
   },
 } satisfies Prisma.ExpenseDefaultArgs;
 
-type ExpenseWithCategory = Prisma.ExpenseGetPayload<typeof expenseWithCategory>;
+type ExpenseWithRelations = Prisma.ExpenseGetPayload<typeof expenseWithRelations>;
 
-/** API shape of an Expense: the category is embedded, FK columns are not exposed. */
-function toExpenseResponse(expense: ExpenseWithCategory) {
+/**
+ * How a User is named on an Expense. Users don't give a name when they sign
+ * up, so fall back to the local part of their email.
+ */
+function displayName(user: { name: string | null; email: string }): string {
+  const name = user.name?.trim();
+  return name ? name : user.email.split('@')[0];
+}
+
+/**
+ * API shape of an Expense: the category and the recorder are embedded; FK
+ * columns (category ids, userId, householdId) are not exposed.
+ */
+function toExpenseResponse(expense: ExpenseWithRelations) {
   const {
     systemCategory,
     householdCategory,
+    user,
     systemCategoryId: _systemCategoryId,
     householdCategoryId: _householdCategoryId,
+    userId: _userId,
+    householdId: _householdId,
     ...rest
   } = expense;
   const category = systemCategory
     ? { ...systemCategory, source: 'SYSTEM' as const }
     : { ...householdCategory!, source: 'HOUSEHOLD' as const };
-  return { ...rest, category };
+  return { ...rest, category, recordedBy: { id: user.id, name: displayName(user) } };
 }
 
 /**
- * All expenses created and listed through this service are forced to
- * `visibility: PERSONAL` and `householdId: null` — this iteration has no
- * Shared/Household expenses yet (see ADR-backed spec decisions). Any
- * client-supplied `visibility`, `householdId` or `userId` is ignored.
+ * Every Expense belongs to the recording User's Household and every member
+ * can see, edit and delete it (ADR 0006). `userId` only records who entered
+ * it. Any client-supplied `householdId` or `userId` is ignored.
  */
 @Injectable()
 export class ExpensesService {
@@ -46,6 +62,7 @@ export class ExpensesService {
 
   async create(userId: string, dto: CreateExpenseDto) {
     const expense = await this.prisma.$transaction(async (tx) => {
+      const householdId = await householdIdOf(tx, userId);
       const categoryColumns = await this.categories.resolveForExpense(
         tx,
         userId,
@@ -58,36 +75,38 @@ export class ExpensesService {
           currency: dto.currency,
           detail: dto.detail ?? null,
           occurredAt: dto.occurredAt,
-          visibility: 'PERSONAL',
-          householdId: null,
+          householdId,
           userId,
           ...categoryColumns,
         },
-        ...expenseWithCategory,
+        ...expenseWithRelations,
       });
     });
 
     return toExpenseResponse(expense);
   }
 
-  async findAllForUser(userId: string) {
+  /** The Household's Expenses, newest first. */
+  async findAllForHousehold(userId: string) {
+    const householdId = await householdIdOf(this.prisma, userId);
     const expenses = await this.prisma.expense.findMany({
-      where: { userId, visibility: 'PERSONAL' },
+      where: { householdId },
       orderBy: { occurredAt: 'desc' },
-      ...expenseWithCategory,
+      ...expenseWithRelations,
     });
 
     return expenses.map(toExpenseResponse);
   }
 
   /**
-   * Scoped to the authenticated user: an expense owned by someone else is
+   * Scoped to the requester's Household: another Household's Expense is
    * treated as if it didn't exist (404, not 403) so its existence is never
-   * confirmed to a non-owner.
+   * confirmed to an outsider.
    */
-  private async findOwnedOrThrow(userId: string, id: string) {
+  private async findInHouseholdOrThrow(userId: string, id: string) {
+    const householdId = await householdIdOf(this.prisma, userId);
     const expense = await this.prisma.expense.findFirst({
-      where: { id, userId, visibility: 'PERSONAL' },
+      where: { id, householdId },
     });
 
     if (!expense) {
@@ -98,7 +117,7 @@ export class ExpensesService {
   }
 
   async update(userId: string, id: string, dto: UpdateExpenseDto) {
-    await this.findOwnedOrThrow(userId, id);
+    await this.findInHouseholdOrThrow(userId, id);
 
     const expense = await this.prisma.$transaction(async (tx) => {
       const categoryColumns = dto.category
@@ -114,7 +133,7 @@ export class ExpensesService {
           occurredAt: dto.occurredAt,
           ...categoryColumns,
         },
-        ...expenseWithCategory,
+        ...expenseWithRelations,
       });
     });
 
@@ -122,7 +141,7 @@ export class ExpensesService {
   }
 
   async remove(userId: string, id: string) {
-    await this.findOwnedOrThrow(userId, id);
+    await this.findInHouseholdOrThrow(userId, id);
 
     await this.prisma.expense.delete({ where: { id } });
   }

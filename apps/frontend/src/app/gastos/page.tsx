@@ -9,6 +9,7 @@ import { ExpensesManager } from "@/components/expenses-manager"
 export const instant = false
 
 interface CurrentUser {
+  id: string
   email: string
 }
 
@@ -37,5 +38,5 @@ export default async function GastosPage() {
     redirect("/ingresar")
   }
 
-  return <ExpensesManager />
+  return <ExpensesManager viewerId={user.id} />
 }

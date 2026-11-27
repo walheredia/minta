@@ -36,7 +36,8 @@ export interface Expense {
   occurredAt: string
   createdAt: string
   updatedAt: string
-  userId: string
+  /** The Household member who entered it; every member sees it (ADR 0006). */
+  recordedBy: { id: string; name: string }
 }
 
 /** Shape of the editable fields sent to the backend on create/update. */
