@@ -6,7 +6,7 @@
 
 **Status:** ready-for-agent
 
-- [ ] Encrypted PDFs go to NEEDS_PASSWORD before any extractor call
+- [ ] Encrypted PDFs are first opened with an empty password (permissions-only encryption, as in 2 of the 3 real samples) and decrypted before extraction; only when that fails do they go to NEEDS_PASSWORD before any extractor call
 - [ ] POST /api/statement-imports/:id/password resumes the import; a wrong password keeps NEEDS_PASSWORD with an error
 - [ ] Password never persisted or logged; the decrypted bytes only live in memory for the extraction
 - [ ] Unit test with a password-protected PDF generated in the test (right and wrong password); e2e at the HTTP seam

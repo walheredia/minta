@@ -49,18 +49,18 @@ A person within a **Household** who holds a **Card**. May or may not be a **User
 _Avoid_: Owner, member
 
 **Card Account**:
-A credit card account that receives one **Statement** per billing period, identified by its issuer (bank or fintech) and account number. Holds one or more **Card**s (e.g. Naranja X issues several cards on one unified statement). Shown to end users as "Cuenta de tarjeta".
+A credit card account that receives one **Statement** per billing period, identified by its issuer (bank or fintech) and account number, or by issuer and primary **Cardholder** when the Statement shows no account number. Holds one or more **Card**s (e.g. Naranja X issues several cards on one unified statement). Shown to end users as "Cuenta de tarjeta".
 _Avoid_: Bank account
 
 **Card**:
-One physical or virtual card within a **Card Account**, identified by its network (Visa, Mastercard, Amex, Naranja) and last four digits, and held by one **Cardholder** (the primary holder or an additional one). Shown to end users as "Tarjeta".
+One physical or virtual card within a **Card Account**, identified by the label its Statement uses (e.g. "Visa Gold", "Naranja X", "NX Visa") plus its last four digits when the Statement shows them, and held by one **Cardholder** (the primary holder or an additional one). Shown to end users as "Tarjeta".
 
 **Statement**:
 The document a **Card Account** issues for one billing period, identified by the Card Account and its closing date, with a due date and totals. Shown to end users as "Resumen".
 _Avoid_: Bill, invoice, extract
 
 **Statement Line**:
-One row of a **Statement**: a purchase or installment, a tax, interest, a fee, a payment, or a refund. Purchases, installments, taxes, interest and fees become **Expense**s; payments are ignored; refunds are reported but not recorded. Shown to end users as "Movimiento".
+One row of a **Statement**: a purchase or installment, a tax, interest, a fee, a payment, a refund, or an adjustment (e.g. a previous USD balance converted to pesos). Purchases, installments, taxes, interest and fees become **Expense**s; payments and adjustments are ignored; refunds are reported but not recorded. Shown to end users as "Movimiento".
 _Avoid_: Transaction
 
 **Statement Import**:
@@ -75,5 +75,5 @@ A **Household**'s remembered association between a **Merchant** and an **Expense
 _Avoid_: Mapping, memory
 
 **Upcoming Installment**:
-A future installment of a purchase seen on a **Statement** (e.g. 2/3 and 3/3 once 1/3 is billed), expected on a later Statement of the same **Card Account**. Not an **Expense**: it never counts in totals, and it becomes an Expense when the Statement that bills it is imported. If that Statement arrives without it, it is flagged as missing for the **User** to dismiss. The sum of Upcoming Installments due on a Card Account's next Statement is its commitment for that period. Shown to end users as "Cuota pendiente".
+A future installment of a purchase seen on a **Statement** (e.g. 2/3 and 3/3 once 1/3 is billed), expected on a later Statement of the same **Card Account**. Not an **Expense**: it never counts in totals, and it becomes an Expense when the Statement that bills it is imported. If that Statement arrives without it, it is flagged as missing for the **User** to dismiss. A Card Account's commitment for its next Statement is the per-month figure the latest Statement declares ("cuotas a vencer"), or the sum of its Upcoming Installments due then when the Statement declares none. Shown to end users as "Cuota pendiente".
 _Avoid_: Future expense, scheduled expense
