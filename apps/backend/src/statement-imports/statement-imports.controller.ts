@@ -1,5 +1,6 @@
 import {
   Controller,
+  Delete,
   Get,
   HttpCode,
   Param,
@@ -49,6 +50,13 @@ export class StatementImportsController {
   @Get(':id')
   findOne(@Param('id') id: string, @Req() request: RequestWithUser) {
     return this.statementImports.findOne(request.user!.id, id);
+  }
+
+  /** Undoes the import: its Expenses go, Card Accounts and Merchant Rules stay. */
+  @Delete(':id')
+  @HttpCode(204)
+  async undo(@Param('id') id: string, @Req() request: RequestWithUser) {
+    await this.statementImports.undo(request.user!.id, id);
   }
 
   @Post(':id/dismiss')

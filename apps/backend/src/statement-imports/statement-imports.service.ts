@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { householdIdOf } from '../households/household-of.js';
+import { alreadyImportedMessage, liveImport } from './earlier-import.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StatementImportPipeline } from './pipeline/import-pipeline.js';
 import {
@@ -71,15 +72,16 @@ export class StatementImportsService {
     }
 
     const householdId = await householdIdOf(this.prisma, userId);
+    const hashes = await this.refuseDuplicateFiles(householdId, uploads);
     const created = [];
-    for (const file of uploads) {
+    for (const [index, file] of uploads.entries()) {
       const statementImport = await this.prisma.statementImport.create({
         data: {
           householdId,
           startedByUserId: userId,
           kind: 'PDF',
           fileName: file.originalname.slice(0, 255),
-          fileHash: sha256(file.buffer),
+          fileHash: hashes[index],
         },
         select: { id: true, status: true },
       });
@@ -91,6 +93,24 @@ export class StatementImportsService {
       created.push(statementImport);
     }
     return created;
+  }
+
+  /**
+   * Pipeline step 3: a file the Household already imported (and didn't undo)
+   * is refused before any extractor call. Returns each upload's hash.
+   */
+  private async refuseDuplicateFiles(householdId: string, uploads: UploadedStatementFile[]): Promise<string[]> {
+    const hashes = uploads.map((file) => sha256(file.buffer));
+    if (new Set(hashes).size < hashes.length) {
+      throw new BadRequestException('Elegiste el mismo archivo dos veces.');
+    }
+    const earlier = await this.prisma.statementImport.findFirst({
+      where: { householdId, fileHash: { in: hashes }, ...liveImport },
+      orderBy: { createdAt: 'asc' },
+      select: { status: true, createdAt: true },
+    });
+    if (earlier) throw new ConflictException(alreadyImportedMessage(earlier));
+    return hashes;
   }
 
   /**
@@ -135,6 +155,40 @@ export class StatementImportsService {
     });
     if (!statementImport) throw new NotFoundException();
     return toStatementImportResponse(statementImport);
+  }
+
+  /**
+   * Undoes a whole import (spec, `DELETE /api/statement-imports/:id`): its
+   * Expenses, Statement Lines and the Upcoming Installments it created go;
+   * those it consumed are PENDING again. Card Accounts, Cards, Cardholders
+   * and Merchant Rules stay. The import is kept, marked undone, so it still
+   * counts against the monthly quota but no longer blocks re-importing its
+   * file or Statement.
+   */
+  async undo(userId: string, id: string): Promise<void> {
+    const householdId = await householdIdOf(this.prisma, userId);
+    await this.prisma.$transaction(async (tx) => {
+      const statementImport = await tx.statementImport.findFirst({
+        where: { id, householdId },
+        select: { status: true, undoneAt: true },
+      });
+      if (!statementImport) throw new NotFoundException();
+      if (statementImport.undoneAt) {
+        throw new ConflictException('Esta importación ya se deshizo.');
+      }
+      if (statementImport.status !== 'COMPLETED' && statementImport.status !== 'READY_FOR_REVIEW') {
+        throw new ConflictException('Esta importación no cargó gastos: no hay nada que deshacer.');
+      }
+
+      await tx.statementLine.deleteMany({ where: { statementImportId: id } });
+      await tx.expense.deleteMany({ where: { statementImportId: id } });
+      await tx.upcomingInstallment.deleteMany({ where: { sourceStatementImportId: id } });
+      await tx.upcomingInstallment.updateMany({
+        where: { consumedByStatementImportId: id },
+        data: { status: 'PENDING', consumedByStatementImportId: null },
+      });
+      await tx.statementImport.update({ where: { id }, data: { undoneAt: new Date() } });
+    });
   }
 
   /** Hides a finished import's status card. */

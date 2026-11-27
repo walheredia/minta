@@ -6,6 +6,7 @@ import {
   type StatementSource,
 } from '../extractor/statement-extractor.js';
 import { upsertCards } from './cards-step.js';
+import { refuseDuplicateStatement } from './duplicate-statement-step.js';
 import { extractStatement } from './extract-step.js';
 import { finishImport } from './finish-step.js';
 import type { ImportContext } from './import-context.js';
@@ -20,7 +21,7 @@ import { recordLines } from './lines-step.js';
  * 1–4. Quota, grouping, duplicate file, password: at upload time, before an
  *      import starts (statement-imports.service.ts; tickets 03, 08, 09, 10).
  * 5.   Extraction ............................ extract-step.ts
- * 6.   Duplicate Statement ................... (ticket 03)
+ * 6.   Duplicate Statement ................... duplicate-statement-step.ts (after 7: it needs the Card Account)
  * 7.   Cards and Cardholders ................. cards-step.ts
  * 8.   Lines into Expenses ................... lines-step.ts (installments: ticket 05; rules/review: ticket 04)
  * 9.   Missing installments .................. (ticket 05)
@@ -59,6 +60,7 @@ export class StatementImportPipeline implements OnApplicationShutdown {
       await this.prisma.$transaction(
         async (tx) => {
           const cards = await upsertCards(tx, context, extracted.extraction);
+          await refuseDuplicateStatement(tx, context, extracted.extraction, cards.cardAccountId);
           const charges = await recordLines(tx, context, extracted, cards);
           await finishImport(tx, context, extracted.extraction, cards, charges);
         },

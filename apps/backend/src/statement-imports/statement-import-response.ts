@@ -1,4 +1,5 @@
 import { Prisma } from '../generated/prisma/client.js';
+import { totalsCheckOf } from './totals-check.js';
 
 const orderOfCreation = [{ createdAt: 'asc' as const }, { id: 'asc' as const }];
 const cardsInOrder = { orderBy: orderOfCreation } as const;
@@ -88,6 +89,8 @@ export function toStatementImportResponse(statementImport: StatementImportWithRe
           })),
         }
       : null,
+    totalsCheck: extracted ? totalsCheckOf(statementImport) : null,
+    undoneAt: statementImport.undoneAt,
     created: {
       cardAccounts: statementImport.createdCardAccounts.map((account) => ({
         id: account.id,
