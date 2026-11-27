@@ -18,7 +18,9 @@ import { recordLines } from './lines-step.js';
  * its own function in this folder, so later work extends one step:
  *
  * 1–4. Quota, grouping, duplicate file, password: at upload time, before an
- *      import starts (statement-imports.service.ts; tickets 03, 08, 09, 10).
+ *      import starts (statement-imports.service.ts; tickets 03, 08, 09; the
+ *      quota lives in ../import-quota.ts).
+ * On startup, imports a restart cut short become FAILED: interrupted-imports.ts.
  * 5.   Extraction ............................ extract-step.ts
  * 6.   Duplicate Statement ................... (ticket 03)
  * 7.   Cards and Cardholders ................. cards-step.ts

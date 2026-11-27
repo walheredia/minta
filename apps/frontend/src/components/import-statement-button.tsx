@@ -9,6 +9,8 @@ interface ImportStatementButtonProps {
   uploading: boolean
   /** Shown until the first import: who reads the Statement and that it isn't kept (ADR 0008). */
   showNote: boolean
+  /** The monthly quota line, shown when 2 or fewer imports remain; `exhausted` disables the picker. */
+  quotaNotice?: { message: string; exhausted: boolean } | null
   onFilesPicked: (files: File[]) => void
 }
 
@@ -16,7 +18,13 @@ interface ImportStatementButtonProps {
  * "Importar resumen": a secondary action in the Gastos header (manual entry
  * stays primary). It opens a hidden PDF picker that "Reintentar" reuses.
  */
-export function ImportStatementButton({ inputRef, uploading, showNote, onFilesPicked }: ImportStatementButtonProps) {
+export function ImportStatementButton({
+  inputRef,
+  uploading,
+  showNote,
+  quotaNotice,
+  onFilesPicked,
+}: ImportStatementButtonProps) {
   return (
     <div className="flex flex-col gap-2 sm:items-end">
       <input
@@ -38,12 +46,17 @@ export function ImportStatementButton({ inputRef, uploading, showNote, onFilesPi
         variant="outline"
         size="lg"
         className="w-full sm:w-auto"
-        disabled={uploading}
+        disabled={uploading || quotaNotice?.exhausted}
         onClick={() => inputRef.current?.click()}
       >
         <FileUp aria-hidden data-icon="inline-start" />
         {uploading ? "Subiendo…" : "Importar resumen"}
       </Button>
+      {quotaNotice && (
+        <p role="status" className="text-xs text-muted-foreground sm:text-right">
+          {quotaNotice.message}
+        </p>
+      )}
       {showNote && (
         <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
           <Info aria-hidden className="mt-px size-3.5 shrink-0" />

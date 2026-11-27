@@ -129,6 +129,7 @@ export function ExpensesManager({ viewerId, importPollIntervalMs }: ExpensesMana
             inputRef={statementImports.inputRef}
             uploading={statementImports.uploading}
             showNote={statementImports.showNote}
+            quotaNotice={statementImports.quotaNotice}
             onFilesPicked={(files) => void statementImports.upload(files)}
           />
         </div>
