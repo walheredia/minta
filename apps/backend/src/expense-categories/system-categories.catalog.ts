@@ -202,6 +202,7 @@ export const SYSTEM_CATEGORY_CATALOG: Record<string, readonly string[]> = {
     'Monotributo',
     'Ganancias',
     'Bienes personales',
+    'Impuestos y percepciones',
     'Comisiones bancarias',
     'Mantenimiento de cuenta',
     'Intereses de tarjeta',
