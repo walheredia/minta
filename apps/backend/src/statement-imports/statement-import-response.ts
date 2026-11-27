@@ -61,6 +61,7 @@ export function toStatementImportResponse(statementImport: StatementImportWithRe
     id: statementImport.id,
     status: statementImport.status,
     kind: statementImport.kind,
+    imageCount: statementImport.imageCount,
     fileName: statementImport.fileName,
     failureReason: statementImport.failureReason,
     createdAt: statementImport.createdAt,

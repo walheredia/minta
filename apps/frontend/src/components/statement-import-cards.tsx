@@ -4,7 +4,7 @@ import { CircleAlert, CircleCheck, LoaderCircle, X } from "lucide-react"
 import type { ReactNode } from "react"
 import { cn } from "cn"
 import { Button } from "@/components/ui/button"
-import { importHeadline, importNews, type StatementImport } from "@/lib/statement-imports"
+import { importHeadline, importNews, importSourceLabel, type StatementImport } from "@/lib/statement-imports"
 
 interface StatementImportCardsProps {
   imports: StatementImport[]
@@ -60,7 +60,8 @@ function DismissButton({ label, onClick }: { label: string; onClick: () => void 
 }
 
 function ImportCard({ statementImport, onDismiss, onRetry }: { statementImport: StatementImport } & Omit<StatementImportCardsProps, "imports" | "className">) {
-  const { id, status, fileName } = statementImport
+  const { id, status } = statementImport
+  const source = importSourceLabel(statementImport)
 
   if (status === "FAILED") {
     return (
@@ -70,7 +71,7 @@ function ImportCard({ statementImport, onDismiss, onRetry }: { statementImport: 
         title="No pudimos importar el resumen"
         meta={
           <>
-            <p className="truncate">{fileName}</p>
+            <p className="truncate">{source}</p>
             <p>{statementImport.failureReason}</p>
             <Button
               type="button"
@@ -82,7 +83,7 @@ function ImportCard({ statementImport, onDismiss, onRetry }: { statementImport: 
             </Button>
           </>
         }
-        actions={<DismissButton label={`el error de ${fileName}`} onClick={() => onDismiss(id)} />}
+        actions={<DismissButton label={`el error de ${source}`} onClick={() => onDismiss(id)} />}
       />
     )
   }
@@ -96,7 +97,7 @@ function ImportCard({ statementImport, onDismiss, onRetry }: { statementImport: 
           <LoaderCircle aria-hidden className="size-4 animate-spin text-primary motion-reduce:animate-none" />
         }
         title="Leyendo tu resumen…"
-        meta={<p className="truncate">{fileName}</p>}
+        meta={<p className="truncate">{source}</p>}
       />
     )
   }
