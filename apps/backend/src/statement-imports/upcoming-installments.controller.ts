@@ -1,4 +1,4 @@
-import { Controller, Get, Req, UseGuards } from '@nestjs/common';
+import { ConflictException, Controller, Get, HttpCode, NotFoundException, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard.js';
 import type { RequestWithUser } from '../auth/auth.guard.js';
 import { householdIdOf } from '../households/household-of.js';
@@ -23,5 +23,28 @@ export class UpcomingInstallmentsController {
       orderBy: upcomingInstallmentOrder,
     });
     return upcoming.map(toUpcomingInstallmentResponse);
+  }
+
+  /**
+   * "Descartar": the User says it will never be billed (a cancelled
+   * purchase). It leaves the list and the computed commitment.
+   */
+  @Post(':id/dismiss')
+  @HttpCode(200)
+  async dismiss(@Param('id') id: string, @Req() request: RequestWithUser) {
+    const householdId = await householdIdOf(this.prisma, request.user!.id);
+    const upcoming = await this.prisma.upcomingInstallment.findFirst({
+      where: { id, householdId },
+      select: { status: true },
+    });
+    if (!upcoming) throw new NotFoundException();
+    if (upcoming.status !== 'PENDING' && upcoming.status !== 'MISSING') {
+      throw new ConflictException('Esta cuota ya no está pendiente.');
+    }
+    const dismissed = await this.prisma.upcomingInstallment.update({
+      where: { id },
+      data: { status: 'DISMISSED' },
+    });
+    return toUpcomingInstallmentResponse(dismissed);
   }
 }

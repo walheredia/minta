@@ -1,5 +1,5 @@
 /**
- * How a User is named on screen. Users don't give a name when they sign up,
+ * How a User is named in the app. Users don't give a name when they sign up,
  * so fall back to the local part of their email.
  */
 export function displayName(user: { name: string | null; email: string }): string {

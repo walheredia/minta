@@ -6,6 +6,7 @@ import {
   type StatementSource,
 } from '../extractor/statement-extractor.js';
 import { upsertCards } from './cards-step.js';
+import { refuseDuplicateStatement } from './duplicate-statement-step.js';
 import { flagPossibleDuplicates } from './duplicates-step.js';
 import { extractStatement } from './extract-step.js';
 import { finishImport } from './finish-step.js';
@@ -24,14 +25,14 @@ import { recordLines } from './lines-step.js';
  *      quota lives in ../import-quota.ts).
  * On startup, imports a restart cut short become FAILED: interrupted-imports.ts.
  * 5.   Extraction ............................ extract-step.ts
- * 6.   Duplicate Statement ................... (ticket 03)
+ * 6.   Duplicate Statement ................... duplicate-statement-step.ts (after 7: it needs the Card Account)
  * 7.   Cards and Cardholders ................. cards-step.ts
  * 8.   Lines into Expenses ................... lines-step.ts (rules/review: ticket 04)
  *      Installment reconciliation ............ installments-step.ts
  * 9.   Missing installments .................. installments-step.ts
  * 10.  Future installments ................... installments-step.ts
  * 11.  Possible duplicates ................... duplicates-step.ts
- *      Totals check .......................... (ticket 03)
+ *      Totals check .......................... ../totals-check.ts (computed on read)
  * 12.  Finish ................................ finish-step.ts
  *
  * Extraction runs outside any transaction (it can take minutes); everything
@@ -65,6 +66,7 @@ export class StatementImportPipeline implements OnApplicationShutdown {
       await this.prisma.$transaction(
         async (tx) => {
           const cards = await upsertCards(tx, context, extracted.extraction);
+          await refuseDuplicateStatement(tx, context, extracted.extraction, cards.cardAccountId);
           const charges = await recordLines(tx, context, extracted, cards);
           await reconcileInstallments(tx, context, extracted.extraction, cards);
           await flagPossibleDuplicates(tx, context);

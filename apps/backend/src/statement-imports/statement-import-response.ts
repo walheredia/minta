@@ -1,6 +1,7 @@
 import { Prisma } from '../generated/prisma/client.js';
 import { possibleDuplicatesInclude, reviewDuplicatesOf } from './review/review-duplicates.js';
 import { reviewExpenseSelect, reviewGroupsOf } from './review/review-groups.js';
+import { totalsCheckOf } from './totals-check.js';
 import { toUpcomingInstallmentResponse, upcomingInstallmentOrder } from './upcoming-installment-response.js';
 
 const orderOfCreation = [{ createdAt: 'asc' as const }, { id: 'asc' as const }];
@@ -102,6 +103,8 @@ export function toStatementImportResponse(statementImport: StatementImportWithRe
       groups: reviewGroupsOf(statementImport.expenses),
       duplicates: reviewDuplicatesOf(statementImport.possibleDuplicates),
     },
+    totalsCheck: extracted ? totalsCheckOf(statementImport) : null,
+    undoneAt: statementImport.undoneAt,
     created: {
       cardAccounts: statementImport.createdCardAccounts.map((account) => ({
         id: account.id,

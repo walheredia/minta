@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import { StatementImportCards } from "./statement-import-cards"
 import type { StatementImport } from "@/lib/statement-imports"
@@ -15,6 +15,8 @@ function anImport(overrides: Partial<StatementImport>): StatementImport {
     finishedAt: null,
     statement: null,
     summary: null,
+    totalsCheck: null,
+    undoneAt: null,
     created: { cardAccounts: [], cards: [], cardholders: [] },
     ...overrides,
   }
@@ -34,6 +36,10 @@ const completed = anImport({
     totals: { ARS: "99800.50", USD: "1.99" },
     refunds: [{ merchantName: "Crédito promoción", date: "2026-11-15", amount: "3000", currency: "ARS" }],
   },
+  totalsCheck: {
+    status: "MATCHES",
+    currencies: [{ currency: "ARS", declared: "96800.50", extracted: "96800.50", difference: "0.00" }],
+  },
   created: {
     cardAccounts: [{ id: "acc_1", issuer: "Galicia", displayName: "Visa Galicia" }],
     cards: [{ id: "card_1", label: "Visa Gold", lastFour: "1234", cardholderName: "Ana Perez", additional: false }],
@@ -41,17 +47,32 @@ const completed = anImport({
   },
 })
 
-function renderCards(imports: StatementImport[]) {
+function renderCards(imports: StatementImport[], undoResult: string | null = null) {
   const onDismiss = vi.fn()
   const onRetry = vi.fn()
-  render(<StatementImportCards imports={imports} onDismiss={onDismiss} onRetry={onRetry} onSubmitPassword={vi.fn()} />)
-  return { onDismiss, onRetry }
+  const onUndo = vi.fn(async () => undoResult)
+  render(
+    <StatementImportCards
+      imports={imports}
+      onDismiss={onDismiss}
+      onRetry={onRetry}
+      onUndo={onUndo}
+      onSubmitPassword={vi.fn()}
+    />
+  )
+  return { onDismiss, onRetry, onUndo }
 }
 
 describe("StatementImportCards", () => {
   it("renders nothing when there are no active imports", () => {
     const { container } = render(
-      <StatementImportCards imports={[]} onDismiss={vi.fn()} onRetry={vi.fn()} onSubmitPassword={vi.fn()} />
+      <StatementImportCards
+        imports={[]}
+        onDismiss={vi.fn()}
+        onRetry={vi.fn()}
+        onUndo={vi.fn()}
+        onSubmitPassword={vi.fn()}
+      />
     )
 
     expect(container).toBeEmptyDOMElement()
@@ -171,5 +192,92 @@ describe("StatementImportCards", () => {
     renderCards([anImport({ id: "a" }), completed])
 
     expect(screen.getAllByRole("listitem")).toHaveLength(2)
+  })
+
+  describe("totals check", () => {
+    it("warns when the lines don't add up to the Statement, with the difference per Currency", () => {
+      renderCards([
+        {
+          ...completed,
+          totalsCheck: {
+            status: "MISMATCH",
+            currencies: [
+              { currency: "ARS", declared: "61000.00", extracted: "60000.00", difference: "1000.00" },
+              { currency: "USD", declared: "5.00", extracted: "4.99", difference: "0.01" },
+            ],
+          },
+        },
+      ])
+
+      expect(screen.getByText("Lo que leímos no suma lo mismo que el resumen.")).toBeInTheDocument()
+      expect(screen.getByText(/^Faltan \$\s?1\.000,00 y US\$\s?0,01\.$/)).toBeInTheDocument()
+    })
+
+    it("says what is left over when the lines add up to more", () => {
+      renderCards([
+        {
+          ...completed,
+          totalsCheck: {
+            status: "MISMATCH",
+            currencies: [
+              { currency: "ARS", declared: "1000.00", extracted: "1500.00", difference: "-500.00" },
+              { currency: "USD", declared: "5.00", extracted: "4.00", difference: "1.00" },
+            ],
+          },
+        },
+      ])
+
+      expect(screen.getByText(/^Sobran \$\s?500,00\. Faltan US\$\s?1,00\.$/)).toBeInTheDocument()
+    })
+
+    it("says nothing when the totals match", () => {
+      renderCards([completed])
+
+      expect(screen.queryByText(/no suma lo mismo/)).not.toBeInTheDocument()
+    })
+  })
+
+  describe("undo", () => {
+    function openUndo() {
+      fireEvent.click(screen.getByRole("button", { name: "Deshacer" }))
+      return screen.getByRole("alertdialog", { name: "¿Deshacer esta importación?" })
+    }
+
+    it("asks for confirmation, saying what goes and what stays", async () => {
+      const { onUndo } = renderCards([completed])
+
+      const dialog = openUndo()
+
+      expect(within(dialog).getByText(/Se borran los 23 gastos que cargó\. Las tarjetas quedan/)).toBeInTheDocument()
+      fireEvent.click(within(dialog).getByRole("button", { name: "Sí, deshacer" }))
+      await waitFor(() => expect(onUndo).toHaveBeenCalledWith("imp_1"))
+    })
+
+    it("does nothing when the User cancels", async () => {
+      const { onUndo } = renderCards([completed])
+
+      const dialog = openUndo()
+      fireEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }))
+
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument())
+      expect(onUndo).not.toHaveBeenCalled()
+    })
+
+    it("keeps the dialog open with the reason when undoing fails", async () => {
+      renderCards([completed], "No pudimos deshacer la importación. Probá otra vez.")
+
+      const dialog = openUndo()
+      fireEvent.click(within(dialog).getByRole("button", { name: "Sí, deshacer" }))
+
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+        "No pudimos deshacer la importación. Probá otra vez."
+      )
+    })
+
+    it("isn't offered while the Statement is being read or after a failure", () => {
+      renderCards([anImport({}), anImport({ id: "f", status: "FAILED", failureReason: "x" })])
+
+      expect(screen.queryByRole("button", { name: "Deshacer" })).not.toBeInTheDocument()
+    })
   })
 })

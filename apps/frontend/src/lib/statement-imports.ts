@@ -30,6 +30,13 @@ export interface StatementImport {
     totals: Record<Currency, string>
     refunds: { merchantName: string; date: string | null; amount: string; currency: Currency }[]
   } | null
+  /** Extracted lines vs. the Statement's declared period charges; null until read. */
+  totalsCheck: {
+    status: "MATCHES" | "MISMATCH" | "UNCHECKED"
+    /** `difference` is declared - extracted: positive when lines are missing. */
+    currencies: { currency: Currency; declared: string; extracted: string; difference: string }[]
+  } | null
+  undoneAt: string | null
   created: {
     cardAccounts: { id: string; issuer: string; displayName: string }[]
     cards: { id: string; label: string; lastFour: string | null; cardholderName: string; additional: boolean }[]
@@ -189,6 +196,37 @@ export function importNews(statementImport: StatementImport): string[] {
   }
 
   return news
+}
+
+/**
+ * How far the extracted lines are from the Statement's total, one sentence
+ * per direction: "Faltan $ 1.000,00 y US$ 0,01." Null when they match or
+ * couldn't be checked.
+ */
+export function totalsDifference(statementImport: StatementImport): string | null {
+  const check = statementImport.totalsCheck
+  if (check?.status !== "MISMATCH") return null
+
+  const missing: string[] = []
+  const extra: string[] = []
+  for (const { currency, difference } of check.currencies) {
+    const amount = Number(difference)
+    if (amount > 0) missing.push(formatAmount(amount, currency))
+    if (amount < 0) extra.push(formatAmount(-amount, currency))
+  }
+  const sentences = [
+    extra.length > 0 ? `Sobran ${extra.join(" y ")}.` : null,
+    missing.length > 0 ? `Faltan ${missing.join(" y ")}.` : null,
+  ]
+  return sentences.filter((sentence) => sentence !== null).join(" ")
+}
+
+/** Imports that recorded Expenses, so they can be undone. */
+export function canBeUndone(statementImport: StatementImport): boolean {
+  return (
+    statementImport.undoneAt === null &&
+    (statementImport.status === "COMPLETED" || statementImport.status === "READY_FOR_REVIEW")
+  )
 }
 
 /** The Household's monthly import quota, from `GET /api/statement-imports/quota`. */

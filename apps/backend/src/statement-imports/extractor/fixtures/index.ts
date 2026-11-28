@@ -345,6 +345,47 @@ export const STATEMENT_FIXTURES: Record<string, StatementFixture> = {
     }),
   ]),
 
+  /**
+   * The Galicia account's next Statement, read with lines missing: its lines
+   * don't add up to what it declares. ARS prints its period charges itself;
+   * USD's come from balance due - previous balance + payments.
+   */
+  'visa-galicia-2026-12-short': {
+    isStatement: true,
+    mixedScreenshots: false,
+    statement: {
+      issuer: 'Galicia',
+      accountSuffix: '4821',
+      closingDate: '2026-12-28',
+      dueDate: '2027-01-11',
+      totals: {
+        ARS: { balanceDue: '61000.00', previousBalance: '96800.50', payments: '96800.50', periodCharges: '61000.00' },
+        USD: { balanceDue: '5.00', previousBalance: '1.99', payments: '1.99', periodCharges: null },
+      },
+    },
+    cards: [
+      { label: 'Visa Gold', network: 'Visa', lastFour: '1234', cardholderName: 'ANA PEREZ', additional: false },
+    ],
+    lines: [
+      line({
+        date: '2026-12-04',
+        rawMerchant: 'COTO SUC 045 00012399',
+        merchantName: 'Coto',
+        amount: '60000.00',
+        category: 'Supermercado',
+      }),
+      line({
+        date: '2026-12-12',
+        rawMerchant: 'Google One A35536503USD 4,99',
+        merchantName: 'Google One',
+        amount: '4.99',
+        currency: 'USD',
+        category: 'Google One',
+      }),
+    ],
+    ...noUpcoming,
+  },
+
   /** A file that is not a card Statement (e.g. a bank account statement). */
   'not-a-statement': {
     isStatement: false,

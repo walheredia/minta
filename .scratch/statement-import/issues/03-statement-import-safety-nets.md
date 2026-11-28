@@ -4,12 +4,12 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Same file hash in the Household is rejected before any extractor call
-- [ ] Same (Card Account, closing date) as a live import fails with a message naming the earlier import; an undone import does not block re-importing
-- [ ] Declared vs. extracted totals per Currency are stored and the mismatch shows in the status card and result
-- [ ] DELETE /api/statement-imports/:id undoes the import (Expenses, Statement Lines) and keeps Card Accounts, Cardholders and Merchant Rules; destructive action confirmed in a dialog
-- [ ] e2e at the HTTP seam covering each case
-- [ ] Follows DESIGN.md (Async job status card, States); all states designed: loading, empty, error, success
-- [ ] Passes the ui-design visual loop at 390px and 1440px, light and dark
+- [x] Same file hash in the Household is rejected before any extractor call
+- [x] Same (Card Account, closing date) as a live import fails with a message naming the earlier import; an undone import does not block re-importing
+- [x] Declared vs. extracted totals per Currency are stored and the mismatch shows in the status card and result
+- [x] DELETE /api/statement-imports/:id undoes the import (Expenses, Statement Lines) and keeps Card Accounts, Cardholders and Merchant Rules; destructive action confirmed in a dialog
+- [x] e2e at the HTTP seam covering each case
+- [x] Follows DESIGN.md (Async job status card, States); all states designed: loading, empty, error, success
+- [x] Passes the ui-design visual loop at 390px and 1440px, light and dark

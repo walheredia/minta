@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
-import { ArrowLeft, ChevronDown, CircleAlert, CircleCheck, Info } from "lucide-react"
+import { useRouter } from "next/navigation"
+import { ArrowLeft, ChevronDown, CircleAlert, CircleCheck, Info, TriangleAlert, Undo2 } from "lucide-react"
 import { cn } from "cn"
 import { CategoryCombobox } from "@/components/category-combobox"
 import { Button, buttonVariants } from "@/components/ui/button"
@@ -10,17 +11,21 @@ import { Card } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
+import { UndoImportDialog } from "@/components/undo-import-dialog"
 import { apiFetch } from "@/lib/api-client"
 import { formatAmount, toCategoryRef, type CategoryChoice, type Currency } from "@/lib/expenses"
 import {
+  canBeUndone,
   dayAndMonth,
   type DuplicateDecision,
   type PossibleDuplicate,
+  totalsDifference,
   type ReviewExpense,
   type ReviewGroup,
   type ReviewGroupDecision,
   type StatementImport,
 } from "@/lib/statement-imports"
+import { requestUndoImport } from "@/lib/use-statement-imports"
 
 const GASTOS_PATH = "/gastos"
 const CURRENCIES: Currency[] = ["ARS", "USD"]
@@ -518,6 +523,45 @@ function AllClassified() {
   )
 }
 
+/**
+ * The totals check (ticket 03): when the extracted lines don't add up to what
+ * the Statement declares, say by how much per Currency. A line may be missing.
+ */
+function TotalsWarning({ statementImport }: { statementImport: StatementImport }) {
+  const difference = totalsDifference(statementImport)
+  if (!difference) return null
+  return (
+    <div
+      role="status"
+      className="flex items-start gap-3 rounded-xl bg-card px-4 py-3 text-sm shadow-xs ring-1 ring-foreground/10 dark:shadow-none"
+    >
+      <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+      <div className="flex flex-col gap-0.5 text-foreground">
+        <p className="font-medium">Lo que leímos no suma lo mismo que el resumen.</p>
+        <p className="tabular-nums">{difference}</p>
+        <p className="text-muted-foreground">Compará los gastos con el resumen: puede faltar algún movimiento.</p>
+      </div>
+    </div>
+  )
+}
+
+function Undone() {
+  return (
+    <Card className="items-center gap-3 px-6 py-12 text-center shadow-xs dark:shadow-none">
+      <Undo2 aria-hidden className="size-8 text-muted-foreground" strokeWidth={1.5} />
+      <div role="status" className="flex flex-col gap-1">
+        <p className="text-sm font-medium text-foreground">Deshiciste esta importación</p>
+        <p className="max-w-prose text-sm text-muted-foreground">
+          Sus gastos se borraron. Si querés, podés volver a importar el resumen desde Gastos.
+        </p>
+      </div>
+      <Link href={GASTOS_PATH} className={cn(buttonVariants({ variant: "outline", size: "lg" }), "mt-1")}>
+        Volver a Gastos
+      </Link>
+    </Card>
+  )
+}
+
 function NotReadable({ statementImport }: { statementImport: StatementImport }) {
   const message =
     statementImport.status === "FAILED"
@@ -544,6 +588,7 @@ function NotReadable({ statementImport }: { statementImport: StatementImport }) 
  * hand-entered Expenses. Every decision goes in one "Guardar revisión" batch.
  */
 export function StatementImportReview({ statementImportId }: { statementImportId: string }) {
+  const router = useRouter()
   const [load, setLoad] = useState<Load>({ state: "loading" })
   const [reloadKey, setReloadKey] = useState(0)
   const [decisions, setDecisions] = useState<Record<string, GroupDecision>>({})
@@ -612,6 +657,15 @@ export function StatementImportReview({ statementImportId }: { statementImportId
   const somethingToReview = groups.length > 0 || duplicates.length > 0
   const decisionOf = (group: ReviewGroup) => decisions[groupKey(group)] ?? initialDecision(group)
 
+  if (statementImport.undoneAt) {
+    return (
+      <ReviewPage>
+        <BackLink />
+        <Undone />
+      </ReviewPage>
+    )
+  }
+
   if (!statementImport.statement) {
     return (
       <ReviewPage>
@@ -619,6 +673,12 @@ export function StatementImportReview({ statementImportId }: { statementImportId
         <NotReadable statementImport={statementImport} />
       </ReviewPage>
     )
+  }
+
+  async function undo(): Promise<string | null> {
+    const failure = await requestUndoImport(statementImportId)
+    if (!failure) router.push(GASTOS_PATH)
+    return failure
   }
 
   async function save() {
@@ -662,8 +722,7 @@ export function StatementImportReview({ statementImportId }: { statementImportId
     <ReviewPage>
       <ReviewHeader statementImport={statementImport} />
 
-      {/* Ticket 03: the totals-check warning (difference per Currency) goes
-          here, right under the header. */}
+      <TotalsWarning statementImport={statementImport} />
 
       {!somethingToReview && <AllClassified />}
 
@@ -720,6 +779,16 @@ export function StatementImportReview({ statementImportId }: { statementImportId
               {saving ? "Guardando…" : "Guardar revisión"}
             </Button>
           </div>
+        </div>
+      )}
+
+      {canBeUndone(statementImport) && (
+        <div className={cn("flex border-t pt-4", !somethingToReview && "mt-auto")}>
+          <UndoImportDialog
+            label="Deshacer importación"
+            expenseCount={statementImport.summary?.expenseCount ?? 0}
+            onUndo={undo}
+          />
         </div>
       )}
     </ReviewPage>

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   Logger,
@@ -7,17 +8,18 @@ import {
 } from '@nestjs/common';
 import { householdIdOf } from '../households/household-of.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { alreadyImportedMessage, liveImport } from './earlier-import.js';
 import { LockedPdfs } from './locked-pdfs.js';
 import { openPdf } from './pdf-decryption.js';
 import type { ImportContext } from './pipeline/import-context.js';
 import { StatementImportQuota } from './import-quota.js';
 import { StatementImportPipeline } from './pipeline/import-pipeline.js';
+import { undoInstallments } from './pipeline/installments-step.js';
 import {
   statementImportWithResult,
   toStatementImportResponse,
 } from './statement-import-response.js';
-
-import { groupUploads, type UploadedStatementFile } from './upload-groups.js';
+import { groupUploads, type UploadedStatementFile, type UploadGroup } from './upload-groups.js';
 
 export const WRONG_PASSWORD = 'La contraseña no es correcta. Probá otra vez.';
 /** Failure of an import whose encrypted PDF is no longer held in memory. */
@@ -62,6 +64,7 @@ export class StatementImportsService {
         0,
       ),
     });
+    await this.refuseDuplicateFiles(householdId, groups);
     const created = [];
     for (const group of groups) {
       // Encrypted PDFs are opened with the empty password first; only those
@@ -97,6 +100,24 @@ export class StatementImportsService {
       created.push(statementImport);
     }
     return created;
+  }
+
+  /**
+   * Pipeline step 3: a file the Household already imported (and didn't undo)
+   * is refused before any extractor call, as is the same file twice in one
+   * upload.
+   */
+  private async refuseDuplicateFiles(householdId: string, groups: UploadGroup[]): Promise<void> {
+    const hashes = groups.map((group) => group.fileHash);
+    if (new Set(hashes).size < hashes.length) {
+      throw new BadRequestException('Elegiste el mismo archivo dos veces.');
+    }
+    const earlier = await this.prisma.statementImport.findFirst({
+      where: { householdId, fileHash: { in: hashes }, ...liveImport },
+      orderBy: { createdAt: 'asc' },
+      select: { status: true, createdAt: true },
+    });
+    if (earlier) throw new ConflictException(alreadyImportedMessage(earlier));
   }
 
   /**
@@ -196,6 +217,36 @@ export class StatementImportsService {
     });
     if (!statementImport) throw new NotFoundException();
     return toStatementImportResponse(statementImport);
+  }
+
+  /**
+   * Undoes a whole import (spec, `DELETE /api/statement-imports/:id`): its
+   * Expenses, Statement Lines and the Upcoming Installments it created go;
+   * those it consumed are PENDING again. Card Accounts, Cards, Cardholders
+   * and Merchant Rules stay. The import is kept, marked undone, so it still
+   * counts against the monthly quota but no longer blocks re-importing its
+   * file or Statement.
+   */
+  async undo(userId: string, id: string): Promise<void> {
+    const householdId = await householdIdOf(this.prisma, userId);
+    await this.prisma.$transaction(async (tx) => {
+      const statementImport = await tx.statementImport.findFirst({
+        where: { id, householdId },
+        select: { status: true, undoneAt: true },
+      });
+      if (!statementImport) throw new NotFoundException();
+      if (statementImport.undoneAt) {
+        throw new ConflictException('Esta importación ya se deshizo.');
+      }
+      if (statementImport.status !== 'COMPLETED' && statementImport.status !== 'READY_FOR_REVIEW') {
+        throw new ConflictException('Esta importación no cargó gastos: no hay nada que deshacer.');
+      }
+
+      await tx.statementLine.deleteMany({ where: { statementImportId: id } });
+      await tx.expense.deleteMany({ where: { statementImportId: id } });
+      await undoInstallments(tx, id);
+      await tx.statementImport.update({ where: { id }, data: { undoneAt: new Date() } });
+    });
   }
 
   /** `{ pdf, images, resetsOn }`: what the Household spent of this month's quota. */

@@ -168,6 +168,7 @@ export function ExpensesManager({ viewerId, importPollIntervalMs }: ExpensesMana
           imports={statementImports.imports}
           onDismiss={statementImports.dismiss}
           onRetry={statementImports.openPicker}
+          onUndo={statementImports.undo}
           onSubmitPassword={statementImports.submitPassword}
         />
 
