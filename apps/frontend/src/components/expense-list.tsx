@@ -6,6 +6,7 @@ import {
   ExpenseClassificationFields,
   useExpenseClassification,
 } from "@/components/expense-classification-fields"
+import { StatTile } from "@/components/stat-tile"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -175,23 +176,13 @@ interface TotalTileProps {
 
 function TotalTile({ currency, label, total, count }: TotalTileProps) {
   return (
-    <Card className="gap-2 px-5 py-4 shadow-xs sm:gap-3 sm:py-5 dark:shadow-none">
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
-          {label}
-        </span>
-        <CurrencyBadge currency={currency} />
-      </div>
-      <span
-        data-testid={`total-${currency}`}
-        className="text-2xl font-semibold tracking-tight text-foreground tabular-nums sm:text-3xl"
-      >
-        {formatAmount(total, currency)}
-      </span>
-      <span className="text-xs text-muted-foreground">
-        {count === 0 ? "Ningún gasto este mes" : count === 1 ? "1 gasto este mes" : `${count} gastos este mes`}
-      </span>
-    </Card>
+    <StatTile
+      label={label}
+      currency={currency}
+      amount={total}
+      figureTestId={`total-${currency}`}
+      meta={count === 0 ? "Ningún gasto este mes" : count === 1 ? "1 gasto este mes" : `${count} gastos este mes`}
+    />
   )
 }
 
@@ -206,17 +197,33 @@ function personOf(expense: Expense, viewerId: string): { name: string; role: "sp
   return expense.recordedBy.id === viewerId ? null : { name: expense.recordedBy.name, role: "recorded" }
 }
 
+/** "20 ene" for this year, "24 dic 2025" for an earlier one. */
+function listDate(occurredAt: string, referenceDate: Date = new Date()): string {
+  const date = new Date(occurredAt)
+  const dayAndMonth = date.toLocaleDateString("es-AR", { timeZone: "UTC", day: "numeric", month: "short" }).replace(/\.$/, "")
+  return date.getUTCFullYear() === referenceDate.getUTCFullYear()
+    ? dayAndMonth
+    : `${dayAndMonth} ${date.getUTCFullYear()}`
+}
+
 // Names the person behind an Expense. Only rendered when it isn't the viewer,
-// so a one-person Household entering Expenses by hand never sees it.
+// so a one-person Household entering Expenses by hand never sees it. It
+// shows the first name only, so the Merchant beside it stays readable.
 function PersonChip({ expense, viewerId }: { expense: Expense; viewerId: string }) {
   const person = personOf(expense, viewerId)
   if (!person) return null
   const { name, role } = person
+  const firstName = name.trim().split(/\s+/)[0]
   return (
-    <span className="inline-flex max-w-28 shrink-0 items-center gap-1 rounded-full bg-muted px-1.5 leading-4 font-medium text-foreground/80">
+    <span
+      title={name}
+      className="inline-flex max-w-24 shrink-0 items-center gap-1 rounded-full bg-muted px-1.5 leading-4 font-medium text-foreground/80"
+    >
       <UserRound aria-hidden className="size-3 shrink-0" />
-      <span className="sr-only">{role === "spent" ? "Lo gastó " : "Lo cargó "}</span>
-      <span className="truncate">{name}</span>
+      <span className="sr-only">{`${role === "spent" ? "Lo gastó" : "Lo cargó"} ${name}`}</span>
+      <span aria-hidden className="truncate">
+        {firstName}
+      </span>
     </span>
   )
 }
@@ -330,7 +337,7 @@ export function ExpenseList({
         />
       </div>
 
-      <Card className="gap-0 py-0 shadow-xs dark:shadow-none">
+      <Card className="gap-0 py-0">
         <div className="flex items-center justify-between border-b px-5 py-3.5">
           <h2 className="text-sm font-semibold text-foreground">Historial</h2>
           {!loading && expenses.length > 0 && (
@@ -367,17 +374,12 @@ export function ExpenseList({
                         <PersonChip expense={expense} viewerId={viewerId} />
                         {expense.detail && (
                           <>
-                            <span className="min-w-12 truncate">{expense.detail}</span>
+                            <span className="truncate">{expense.detail}</span>
                             <span aria-hidden>·</span>
                           </>
                         )}
                         <span className="shrink-0 whitespace-nowrap tabular-nums">
-                          {new Date(expense.occurredAt).toLocaleDateString("es-AR", {
-                            timeZone: "UTC",
-                            day: "numeric",
-                            month: "short",
-                            year: "numeric",
-                          })}
+                          {listDate(expense.occurredAt, referenceDate)}
                         </span>
                       </span>
                       <div className="col-start-2 row-start-1 flex items-center justify-self-end gap-2 sm:row-span-2 sm:gap-3">

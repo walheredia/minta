@@ -1,14 +1,15 @@
 "use client"
 
-import { CircleAlert, CircleCheck, ListChecks, LoaderCircle, LockKeyhole, TriangleAlert, X } from "lucide-react"
+import { ChevronDown, CircleAlert, CircleCheck, ListChecks, LoaderCircle, LockKeyhole, TriangleAlert, X } from "lucide-react"
 import Link from "next/link"
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { cn } from "cn"
+import { cardSurface } from "@/components/ui/card"
 import { StatementImportPasswordForm } from "@/components/statement-import-password-form"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { UndoImportDialog } from "@/components/undo-import-dialog"
+import { canDismiss, canRetry, canReview, canUndo, isProcessing, isWaitingForPassword } from "@/lib/import-status"
 import {
-  canBeUndone,
   importHeadline,
   importNews,
   importSourceLabel,
@@ -47,7 +48,7 @@ function StatusRow({ icon, title, meta, role, actions }: StatusRowProps) {
     <li className="animate-in fade-in slide-in-from-bottom-2 duration-200 motion-reduce:animate-none">
       <div
         role={role}
-        className="flex items-start gap-3 rounded-xl bg-card px-4 py-3 shadow-xs ring-1 ring-foreground/10 dark:shadow-none"
+        className={cn(cardSurface, "flex items-start gap-3 px-4 py-3")}
       >
         <span className="mt-0.5 shrink-0">{icon}</span>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -76,10 +77,10 @@ function DismissButton({ label, onClick }: { label: string; onClick: () => void 
 }
 
 function ImportCard({ statementImport, onDismiss, onRetry, onUndo, onSubmitPassword }: { statementImport: StatementImport } & Omit<StatementImportCardsProps, "imports" | "className">) {
-  const { id, status } = statementImport
+  const { id } = statementImport
   const source = importSourceLabel(statementImport)
 
-  if (status === "NEEDS_PASSWORD") {
+  if (isWaitingForPassword(statementImport)) {
     return (
       <StatusRow
         icon={<LockKeyhole aria-hidden className="size-4 text-primary" />}
@@ -94,7 +95,7 @@ function ImportCard({ statementImport, onDismiss, onRetry, onUndo, onSubmitPassw
     )
   }
 
-  if (status === "FAILED") {
+  if (canRetry(statementImport)) {
     return (
       <StatusRow
         role="alert"
@@ -107,7 +108,8 @@ function ImportCard({ statementImport, onDismiss, onRetry, onUndo, onSubmitPassw
             <Button
               type="button"
               variant="outline"
-              className="mt-2 h-10 self-start pointer-fine:h-8"
+              size="compact"
+              className="mt-2 self-start text-foreground"
               onClick={onRetry}
             >
               Reintentar
@@ -120,7 +122,7 @@ function ImportCard({ statementImport, onDismiss, onRetry, onUndo, onSubmitPassw
   }
 
   const headline = importHeadline(statementImport)
-  if (status === "PROCESSING" || !headline) {
+  if (isProcessing(statementImport) || !headline) {
     return (
       <StatusRow
         role="status"
@@ -133,7 +135,7 @@ function ImportCard({ statementImport, onDismiss, onRetry, onUndo, onSubmitPassw
     )
   }
 
-  if (status === "READY_FOR_REVIEW") {
+  if (canReview(statementImport)) {
     return (
       <StatusRow
         role="status"
@@ -141,12 +143,15 @@ function ImportCard({ statementImport, onDismiss, onRetry, onUndo, onSubmitPassw
         title={headline}
         meta={
           <>
+            {(statementImport.summary?.pendingReviewCount ?? 0) > 0 && (
+              <p>{statementImport.summary!.pendingReviewCount} por revisar</p>
+            )}
             {importNews(statementImport).map((line) => (
               <p key={line}>{line}</p>
             ))}
             <Link
               href={reviewPath(id)}
-              className={cn(buttonVariants({ variant: "outline" }), "mt-2 h-10 self-start text-foreground pointer-fine:h-8")}
+              className={cn(buttonVariants({ variant: "outline", size: "compact" }), "mt-2 self-start text-foreground")}
             >
               Revisar
             </Link>
@@ -181,7 +186,7 @@ function ImportCard({ statementImport, onDismiss, onRetry, onUndo, onSubmitPassw
               <p className="tabular-nums">{difference}</p>
             </div>
           )}
-          {canBeUndone(statementImport) && (
+          {canUndo(statementImport) && (
             <UndoImportDialog
               className="mt-1"
               expenseCount={statementImport.summary?.expenseCount ?? 0}
@@ -195,7 +200,55 @@ function ImportCard({ statementImport, onDismiss, onRetry, onUndo, onSubmitPassw
   )
 }
 
-/** Status cards for the Household's active Statement Imports, newest first. */
+function finishedLabel(finished: StatementImport[]): string {
+  const failed = finished.filter(canRetry).length
+  if (failed === 0) return `${finished.length} importaciones listas`
+  return `${finished.length} importaciones terminadas · ${failed === 1 ? "1 falló" : `${failed} fallaron`}`
+}
+
+/**
+ * Several finished imports fold into one line ("3 importaciones listas"),
+ * so they don't push the list down; "Ver" unfolds their cards.
+ */
+function FinishedImports({ finished, children }: { finished: StatementImport[]; children: ReactNode }) {
+  const [expanded, setExpanded] = useState(false)
+  const anyFailed = finished.some(canRetry)
+  return (
+    <>
+      <li className="animate-in fade-in duration-200 motion-reduce:animate-none">
+        <div className={cn(cardSurface, "flex items-center gap-3 py-1.5 pr-1.5 pl-4")}>
+          {anyFailed ? (
+            <CircleAlert aria-hidden className="size-4 shrink-0 text-destructive" />
+          ) : (
+            <CircleCheck aria-hidden className="size-4 shrink-0 text-primary" />
+          )}
+          <p className="min-w-0 flex-1 truncate text-sm text-foreground">{finishedLabel(finished)}</p>
+          <Button
+            type="button"
+            variant="ghost"
+            size="compact"
+            className="text-muted-foreground"
+            aria-expanded={expanded}
+            onClick={() => setExpanded((open) => !open)}
+          >
+            {expanded ? "Ocultar" : "Ver"}
+            <ChevronDown
+              aria-hidden
+              className={cn("transition-transform motion-reduce:transition-none", expanded && "rotate-180")}
+            />
+          </Button>
+        </div>
+      </li>
+      {expanded && children}
+    </>
+  )
+}
+
+/**
+ * Status cards for the Household's active Statement Imports, newest first.
+ * Imports still running or waiting for the User are always cards; finished
+ * ones fold into one line when there are two or more.
+ */
 export function StatementImportCards({
   imports,
   onDismiss,
@@ -206,18 +259,24 @@ export function StatementImportCards({
 }: StatementImportCardsProps) {
   if (imports.length === 0) return null
 
+  const card = (statementImport: StatementImport) => (
+    <ImportCard
+      key={statementImport.id}
+      statementImport={statementImport}
+      onDismiss={onDismiss}
+      onRetry={onRetry}
+      onUndo={onUndo}
+      onSubmitPassword={onSubmitPassword}
+    />
+  )
+  const finished = imports.filter(canDismiss)
+  const folded = finished.length >= 2
+  const active = folded ? imports.filter((item) => !canDismiss(item)) : imports
+
   return (
     <ul aria-label="Importaciones de resúmenes" className={cn("flex min-w-0 flex-col gap-2", className)}>
-      {imports.map((statementImport) => (
-        <ImportCard
-          key={statementImport.id}
-          statementImport={statementImport}
-          onDismiss={onDismiss}
-          onRetry={onRetry}
-          onUndo={onUndo}
-          onSubmitPassword={onSubmitPassword}
-        />
-      ))}
+      {active.map(card)}
+      {folded && <FinishedImports finished={finished}>{finished.map(card)}</FinishedImports>}
     </ul>
   )
 }

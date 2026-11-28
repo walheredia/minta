@@ -2,7 +2,7 @@ import { heicToJpeg } from "@/lib/heic-to-jpeg"
 
 /** The same limits the API enforces, checked first so nothing big uploads in vain. */
 export const MAX_FILES_PER_UPLOAD = 5
-const MAX_PDF_BYTES = 10 * 1024 * 1024
+const MAX_PDF_BYTES = 20 * 1024 * 1024
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
 /** What the file pickers accept: PDFs and screenshots, iPhone photos included. */
@@ -36,13 +36,13 @@ export async function prepareStatementFiles(files: File[]): Promise<PreparedFile
   const kinds = files.map(kindOf)
   const unsupported = files.find((_, index) => kinds[index] === null)
   if (unsupported) {
-    return { error: `"${unsupported.name}" no es un PDF ni una imagen. Subí el resumen en PDF o capturas.` }
+    return { error: `«${unsupported.name}» no es un PDF ni una imagen. Subí el resumen en PDF o capturas.` }
   }
 
   const prepared: File[] = []
   for (const [index, file] of files.entries()) {
     if (kinds[index] === "PDF") {
-      if (file.size > MAX_PDF_BYTES) return { error: `"${file.name}" pesa más de 10 MB.` }
+      if (file.size > MAX_PDF_BYTES) return { error: `«${file.name}» pesa más de 20 MB.` }
       prepared.push(file)
       continue
     }
@@ -51,10 +51,10 @@ export async function prepareStatementFiles(files: File[]): Promise<PreparedFile
       try {
         image = await heicToJpeg(file)
       } catch {
-        return { error: `No pudimos abrir "${file.name}". Probá con una captura en PNG o JPG.` }
+        return { error: `No pudimos abrir «${file.name}». Probá con una captura en PNG o JPG.` }
       }
     }
-    if (image.size > MAX_IMAGE_BYTES) return { error: `"${file.name}" pesa más de 5 MB.` }
+    if (image.size > MAX_IMAGE_BYTES) return { error: `«${file.name}» pesa más de 5 MB.` }
     prepared.push(image)
   }
   return { files: prepared }

@@ -1,7 +1,9 @@
 "use client"
 
+import { cn } from "cn"
 import { useId, useState } from "react"
 import { InlineNameEdit } from "@/components/inline-name-edit"
+import { cardSurface } from "@/components/ui/card"
 import { Label } from "@/components/ui/label"
 import { Select } from "@/components/ui/select"
 import type { Cardholder } from "@/lib/card-accounts"
@@ -24,7 +26,7 @@ export function CardholdersSection({ cardholders, members, onUpdate }: Cardholde
       <h2 id={headingId} className="text-base font-semibold">
         Titulares
       </h2>
-      <ul className="divide-y rounded-xl bg-card shadow-xs ring-1 ring-foreground/10 dark:shadow-none">
+      <ul className={cn(cardSurface, "divide-y")}>
         {cardholders.map((cardholder) => (
           <CardholderRow
             key={cardholder.id}

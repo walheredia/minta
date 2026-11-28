@@ -49,7 +49,7 @@ const processing = (id: string, fileName: string, extra: Partial<StatementImport
   summary: null,
   totalsCheck: null,
   undoneAt: null,
-  created: { cardAccounts: [], cards: [], cardholders: [] },
+  created: { cardAccounts: [], cards: [], cardholders: [], upcomingInstallments: [] },
   ...extra,
 })
 
@@ -87,6 +87,32 @@ describe("ExpensesManager: dropping and picking Statement files", () => {
 
     dragFiles("dragLeave")
     expect(screen.queryByText("Soltá el resumen para importarlo")).not.toBeInTheDocument()
+  })
+
+  it("refuses drops with the limit message once both monthly quotas are spent", async () => {
+    await renderGastos({
+      "GET /api/statement-imports/quota": [
+        jsonResponse(200, {
+          pdf: { used: 10, limit: 10 },
+          images: { used: 50, limit: 50 },
+          resetsOn: "2026-12-01",
+        }),
+      ],
+    })
+    await waitFor(() => expect(screen.getByRole("button", { name: "Importar resumen" })).toBeDisabled())
+
+    const limit = "Llegaste al límite de este mes. Se renueva el 1/12."
+    // The quota line under the button already says it.
+    expect(screen.getAllByText(limit)).toHaveLength(1)
+
+    dragFiles("dragEnter")
+    expect(screen.getAllByText(limit)).toHaveLength(2)
+    expect(screen.queryByText("Soltá el resumen para importarlo")).not.toBeInTheDocument()
+
+    await act(async () => dragFiles("drop", [pdf("galicia.pdf")]))
+
+    expect(uploads()).toHaveLength(0)
+    expect(screen.getAllByText(limit)).toHaveLength(1)
   })
 
   it("ignores drags that carry no files, like selected text", async () => {
@@ -136,7 +162,7 @@ describe("ExpensesManager: dropping and picking Statement files", () => {
     await act(async () => dragFiles("drop", [pdf(), new File(["x"], "notas.docx", { type: "application/msword" })]))
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      '"notas.docx" no es un PDF ni una imagen. Subí el resumen en PDF o capturas.'
+      '«notas.docx» no es un PDF ni una imagen. Subí el resumen en PDF o capturas.'
     )
     expect(uploads()).toHaveLength(0)
   })
@@ -157,7 +183,7 @@ describe("ExpensesManager: dropping and picking Statement files", () => {
     Object.defineProperty(huge, "size", { value: 6 * 1024 * 1024 })
     pick([huge])
 
-    expect(await screen.findByRole("alert")).toHaveTextContent('"enorme.png" pesa más de 5 MB.')
+    expect(await screen.findByRole("alert")).toHaveTextContent('«enorme.png» pesa más de 5 MB.')
     expect(uploads()).toHaveLength(0)
   })
 

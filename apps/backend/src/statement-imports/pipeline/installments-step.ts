@@ -1,8 +1,7 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import type { ExtractedLine } from '../extractor/statement-extraction.schema.js';
 import { merchantKeyOf } from '../merchant-key.js';
-import type { CardDirectory } from './cards-step.js';
-import type { ImportContext, ReadStatement } from './import-context.js';
+import type { CardsStep, ReadStatement } from './import-context.js';
 import { installmentOf } from './lines-step.js';
 
 const MERCHANT_NAME_MAX_LENGTH = 120;
@@ -70,12 +69,7 @@ function planLinesOf(extraction: ReadStatement, cardAccountId: string): PlanLine
  *   unless an earlier Statement already created them. A plan first seen
  *   mid-way (5/12) only gets the later ones.
  */
-export async function reconcileInstallments(
-  tx: Prisma.TransactionClient,
-  context: ImportContext,
-  extraction: ReadStatement,
-  cards: CardDirectory,
-): Promise<void> {
+export async function reconcileInstallments({ tx, context, extraction, cards }: CardsStep): Promise<void> {
   const { closingDate } = extraction.statement;
   const planLines = planLinesOf(extraction, cards.cardAccountId);
 
@@ -128,6 +122,28 @@ export async function reconcileInstallments(
       });
     }
   }
+}
+
+/**
+ * Why an import can't be undone yet: a later import, still standing, billed
+ * Upcoming Installments this one created, and undoing this one would delete
+ * that history. Null when nothing stands in the way.
+ */
+export async function undoBlockedByLaterBilling(
+  tx: Prisma.TransactionClient,
+  importId: string,
+): Promise<string | null> {
+  const billed = await tx.upcomingInstallment.findFirst({
+    where: { sourceStatementImportId: importId, status: 'BILLED', consumedByImport: { undoneAt: null } },
+    select: { consumedByImport: { select: { closingDate: true } } },
+    orderBy: { expectedBillingMonth: 'desc' },
+  });
+  if (!billed) return null;
+  const closingDate = billed.consumedByImport?.closingDate;
+  const closing = closingDate
+    ? ` del resumen que cierra el ${String(closingDate.getUTCDate()).padStart(2, '0')}/${String(closingDate.getUTCMonth() + 1).padStart(2, '0')}`
+    : ' posterior';
+  return `Primero deshacé la importación${closing}: ya cobró cuotas de esta.`;
 }
 
 /**

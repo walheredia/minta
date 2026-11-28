@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { FileUp } from "lucide-react"
+import { Ban, FileUp } from "lucide-react"
 
 interface FileDropZoneProps {
   /** The headline on the overlay: what dropping does. */
@@ -9,6 +9,11 @@ interface FileDropZoneProps {
   /** What can be dropped. */
   hint: string
   onFiles: (files: File[]) => void
+  /**
+   * Why nothing can be dropped right now (e.g. the monthly limit): the
+   * overlay says it instead of inviting the drop, and drops are swallowed.
+   */
+  refusal?: string | null
 }
 
 function carriesFiles(event: DragEvent): boolean {
@@ -21,14 +26,16 @@ function carriesFiles(event: DragEvent): boolean {
  * them to `onFiles`. Drags without files (selected text, links) are ignored.
  * It only listens while mounted, so it belongs to the screen that renders it.
  */
-export function FileDropZone({ title, hint, onFiles }: FileDropZoneProps) {
+export function FileDropZone({ title, hint, onFiles, refusal = null }: FileDropZoneProps) {
   const [active, setActive] = useState(false)
   // dragenter/dragleave fire for every child the pointer crosses; counting
   // them tells when the drag really left the window.
   const depth = useRef(0)
   const onFilesRef = useRef(onFiles)
+  const refusedRef = useRef(refusal !== null)
   useEffect(() => {
     onFilesRef.current = onFiles
+    refusedRef.current = refusal !== null
   })
 
   useEffect(() => {
@@ -42,7 +49,7 @@ export function FileDropZone({ title, hint, onFiles }: FileDropZoneProps) {
       if (!carriesFiles(event)) return
       // Without this the browser opens the file instead of dropping it here.
       event.preventDefault()
-      if (event.dataTransfer) event.dataTransfer.dropEffect = "copy"
+      if (event.dataTransfer) event.dataTransfer.dropEffect = refusedRef.current ? "none" : "copy"
     }
     function onDragLeave(event: DragEvent) {
       if (!carriesFiles(event)) return
@@ -54,6 +61,7 @@ export function FileDropZone({ title, hint, onFiles }: FileDropZoneProps) {
       event.preventDefault()
       depth.current = 0
       setActive(false)
+      if (refusedRef.current) return
       const files = Array.from(event.dataTransfer?.files ?? [])
       if (files.length > 0) onFilesRef.current(files)
     }
@@ -79,6 +87,20 @@ export function FileDropZone({ title, hint, onFiles }: FileDropZoneProps) {
   }, [])
 
   if (!active) return null
+
+  if (refusal !== null) {
+    return (
+      <div
+        role="status"
+        className="fixed inset-0 z-50 flex bg-background/80 p-4 backdrop-blur-sm animate-in fade-in duration-150 motion-reduce:animate-none sm:p-6"
+      >
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-border bg-muted/40 px-6 text-center">
+          <Ban aria-hidden className="size-8 text-muted-foreground" />
+          <p className="max-w-sm text-base font-medium text-foreground">{refusal}</p>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div

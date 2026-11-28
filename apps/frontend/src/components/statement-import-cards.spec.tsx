@@ -17,7 +17,7 @@ function anImport(overrides: Partial<StatementImport>): StatementImport {
     summary: null,
     totalsCheck: null,
     undoneAt: null,
-    created: { cardAccounts: [], cards: [], cardholders: [] },
+    created: { cardAccounts: [], cards: [], cardholders: [], upcomingInstallments: [] },
     ...overrides,
   }
 }
@@ -29,6 +29,7 @@ const completed = anImport({
     cardAccount: { id: "acc_1", issuer: "Galicia", alias: null, displayName: "Visa Galicia" },
     closingDate: "2026-11-28",
     dueDate: "2026-12-10",
+    currencies: ["ARS", "USD"],
   },
   summary: {
     expenseCount: 23,
@@ -44,6 +45,7 @@ const completed = anImport({
     cardAccounts: [{ id: "acc_1", issuer: "Galicia", displayName: "Visa Galicia" }],
     cards: [{ id: "card_1", label: "Visa Gold", lastFour: "1234", cardholderName: "Ana Perez", additional: false }],
     cardholders: [{ id: "holder_1", name: "Ana Perez" }],
+    upcomingInstallments: [],
   },
 })
 
@@ -108,6 +110,7 @@ describe("StatementImportCards", () => {
             { id: "h1", name: "Maria Lopez" },
             { id: "h2", name: "Pedro Lopez" },
           ],
+          upcomingInstallments: [],
         },
       },
     ])
@@ -123,6 +126,7 @@ describe("StatementImportCards", () => {
           cardAccounts: [],
           cards: [{ id: "c3", label: "Visa Gold", lastFour: "9876", cardholderName: "Ana Perez", additional: true }],
           cardholders: [],
+          upcomingInstallments: [],
         },
       },
     ])
@@ -168,7 +172,9 @@ describe("StatementImportCards", () => {
     ])
 
     const card = screen.getByRole("status")
-    expect(within(card).getByText("Visa Galicia · cierre 28/11 · 23 gastos, 4 por revisar")).toBeInTheDocument()
+    // The headline stays short enough for 390px; what needs review goes beneath.
+    expect(within(card).getByText("Visa Galicia · cierre 28/11 · 23 gastos")).toBeInTheDocument()
+    expect(within(card).getByText("4 por revisar")).toBeInTheDocument()
     expect(within(card).getByRole("link", { name: "Revisar" })).toHaveAttribute("href", "/gastos/importaciones/imp_1")
     expect(within(card).queryByRole("button", { name: /ocultar/i })).not.toBeInTheDocument()
   })
@@ -192,6 +198,39 @@ describe("StatementImportCards", () => {
     renderCards([anImport({ id: "a" }), completed])
 
     expect(screen.getAllByRole("listitem")).toHaveLength(2)
+  })
+
+  describe("finished imports", () => {
+    const another = { ...completed, id: "imp_2" }
+    const failed = anImport({ id: "imp_3", status: "FAILED", failureReason: "No pudimos leer el resumen." })
+
+    it("collapse into one line once there are several, leaving active ones as cards", () => {
+      renderCards([anImport({ id: "reading" }), completed, another])
+
+      expect(screen.getAllByRole("listitem")).toHaveLength(2)
+      expect(screen.getByText("Leyendo tu resumen…")).toBeInTheDocument()
+      expect(screen.getByText("2 importaciones listas")).toBeInTheDocument()
+      expect(screen.queryByText("Visa Galicia · cierre 28/11 · 23 gastos")).not.toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole("button", { name: "Ver" }))
+
+      expect(screen.getAllByText("Visa Galicia · cierre 28/11 · 23 gastos")).toHaveLength(2)
+      expect(screen.getByRole("button", { name: "Ocultar" })).toHaveAttribute("aria-expanded", "true")
+    })
+
+    it("say how many failed when collapsed", () => {
+      renderCards([completed, failed])
+
+      expect(screen.getByText("2 importaciones terminadas · 1 falló")).toBeInTheDocument()
+      expect(screen.queryByText("No pudimos importar el resumen")).not.toBeInTheDocument()
+    })
+
+    it("stay a card when there is just one", () => {
+      renderCards([anImport({ id: "reading" }), completed])
+
+      expect(screen.getByText("Visa Galicia · cierre 28/11 · 23 gastos")).toBeInTheDocument()
+      expect(screen.queryByRole("button", { name: "Ver" })).not.toBeInTheDocument()
+    })
   })
 
   describe("totals check", () => {

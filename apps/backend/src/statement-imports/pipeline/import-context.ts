@@ -1,3 +1,5 @@
+import type { Prisma } from '../../generated/prisma/client.js';
+import type { CardDirectory } from './cards-step.js';
 import type {
   ExtractedStatement,
   StatementExtraction,
@@ -20,4 +22,19 @@ export interface Extracted {
   extraction: ReadStatement;
   /** The catalog Claude chose categories from. */
   catalog: CatalogCategory[];
+}
+
+/**
+ * What the steps after extraction work with, inside the import's single
+ * transaction: the import, the read Statement and, from step 7 on, the
+ * Statement's Card Account and Cards.
+ */
+export interface ImportStep extends Extracted {
+  tx: Prisma.TransactionClient;
+  context: ImportContext;
+}
+
+/** An {@link ImportStep} once step 7 knows the Card Account and its Cards. */
+export interface CardsStep extends ImportStep {
+  cards: CardDirectory;
 }

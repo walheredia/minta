@@ -10,6 +10,7 @@ interface StoredCurrencyTotals {
   payments: Decimal | null;
   charges: Decimal | null;
   extracted: Decimal | null;
+  adjustments: Decimal | null;
 }
 
 /** The Statement's figures the totals check reads, as stored on the import. */
@@ -24,6 +25,8 @@ export interface StoredTotals {
   declaredChargesUsd: Decimal | null;
   extractedChargesArs: Decimal | null;
   extractedChargesUsd: Decimal | null;
+  extractedAdjustmentsArs: Decimal | null;
+  extractedAdjustmentsUsd: Decimal | null;
 }
 
 export interface CurrencyTotalsCheck {
@@ -42,15 +45,19 @@ export interface TotalsCheck {
 
 /**
  * The period's charges the Statement declares: the subtotal it prints, else
- * balance due - previous balance + payments ("saldo actual" alone carries the
- * previous balance and payments, so it isn't comparable). Null when the
- * Statement doesn't give enough to know.
+ * balance due - previous balance + payments - adjustments ("saldo actual"
+ * alone carries the previous balance and payments, so it isn't comparable;
+ * adjustments such as a debt transfer move the balance without being
+ * charges). Null when the Statement doesn't give enough to know.
  */
 function declaredCharges(totals: StoredCurrencyTotals): Decimal | null {
   if (totals.charges) return totals.charges;
-  const { balanceDue, previousBalance, payments } = totals;
+  const { balanceDue, previousBalance, payments, adjustments } = totals;
   if (!balanceDue || !previousBalance || !payments) return null;
-  return balanceDue.minus(previousBalance).plus(payments);
+  return balanceDue
+    .minus(previousBalance)
+    .plus(payments)
+    .minus(adjustments ?? 0);
 }
 
 function checkCurrency(currency: Currency, totals: StoredCurrencyTotals): CurrencyTotalsCheck | null {
@@ -79,6 +86,7 @@ export function totalsCheckOf(stored: StoredTotals): TotalsCheck {
       payments: stored.declaredPaymentsArs,
       charges: stored.declaredChargesArs,
       extracted: stored.extractedChargesArs,
+      adjustments: stored.extractedAdjustmentsArs,
     }),
     checkCurrency('USD', {
       balanceDue: stored.declaredBalanceDueUsd,
@@ -86,6 +94,7 @@ export function totalsCheckOf(stored: StoredTotals): TotalsCheck {
       payments: stored.declaredPaymentsUsd,
       charges: stored.declaredChargesUsd,
       extracted: stored.extractedChargesUsd,
+      adjustments: stored.extractedAdjustmentsUsd,
     }),
   ].filter((check) => check !== null);
 

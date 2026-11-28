@@ -219,6 +219,29 @@ describe('Possible duplicates of hand-entered Expenses (e2e)', () => {
       expect(await expenseDetails(agent)).toEqual(['Coto', 'Nafta', 'Súper', 'YPF']);
     });
 
+    it('undoing the import brings back the hand-entered Expense it replaced', async () => {
+      const { agent, id, coto, nafta } = await withDuplicates('undo');
+      await agent
+        .post(`/api/statement-imports/${id}/review`)
+        .send({ duplicates: [decision(coto, 'IMPORTED'), decision(nafta, 'BOTH')] })
+        .expect(200);
+
+      await agent.delete(`/api/statement-imports/${id}`).expect(204);
+
+      const expenses = await agent.get('/api/expenses').expect(200);
+      expect(expenses.body).toEqual([
+        expect.objectContaining({ id: nafta.manual.id, detail: 'Nafta' }),
+        expect.objectContaining({
+          id: coto.manual.id,
+          amount: '40000',
+          currency: 'ARS',
+          occurredAt: '2026-10-08T00:00:00.000Z',
+          detail: 'Súper',
+          category: expect.objectContaining({ name: 'Otros', source: 'SYSTEM' }),
+        }),
+      ]);
+    });
+
     it('drops the pair when the hand-entered Expense is deleted from Gastos, completing the import', async () => {
       const { agent, id, coto, nafta } = await withDuplicates('deleted');
 

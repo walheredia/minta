@@ -130,6 +130,7 @@ export function ExpensesManager({ viewerId, importPollIntervalMs }: ExpensesMana
         title="Soltá el resumen para importarlo"
         hint="PDF o capturas · hasta 5 archivos"
         onFiles={(files) => void statementImports.upload(files)}
+        refusal={statementImports.quotaNotice?.exhausted ? statementImports.quotaNotice.message : null}
       />
       <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -173,7 +174,7 @@ export function ExpensesManager({ viewerId, importPollIntervalMs }: ExpensesMana
         />
 
         <aside className="lg:sticky lg:top-20 lg:col-start-2 lg:row-span-2 lg:row-start-1">
-          <Card className="shadow-xs dark:shadow-none">
+          <Card>
             <CardHeader>
               <CardTitle className="font-semibold">Nuevo gasto</CardTitle>
             </CardHeader>

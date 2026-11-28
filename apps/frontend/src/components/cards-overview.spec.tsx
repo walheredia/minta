@@ -224,9 +224,28 @@ describe("CardsOverview", () => {
     })
     render(<CardsOverview />)
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos cargar tus tarjetas")
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "No pudimos cargar tus tarjetas. Algo falló de nuestro lado. Probá otra vez."
+    )
     fireEvent.click(screen.getByRole("button", { name: "Reintentar" }))
 
     expect(await screen.findByRole("article", { name: "Visa BBVA" })).toBeInTheDocument()
+  })
+
+  it("asks to check the connection when the server can't be reached", async () => {
+    vi.mocked(fetch).mockRejectedValue(new TypeError("Failed to fetch"))
+    render(<CardsOverview />)
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "No pudimos cargar tus tarjetas. Revisá tu conexión y probá otra vez."
+    )
+  })
+
+  it("shows the commitment per Currency as stat tiles", async () => {
+    routeFetch({ "GET /api/card-accounts": [jsonResponse(200, overview)] })
+    render(<CardsOverview />)
+
+    expect(await screen.findByTestId("commitment-ARS")).toHaveTextContent(/19\.000,00/)
+    expect(screen.getByTestId("commitment-USD")).toHaveTextContent(/12,00/)
   })
 })

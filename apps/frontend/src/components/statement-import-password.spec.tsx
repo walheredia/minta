@@ -37,7 +37,7 @@ const waiting: StatementImport = {
   summary: null,
   totalsCheck: null,
   undoneAt: null,
-  created: { cardAccounts: [], cards: [], cardholders: [] },
+  created: { cardAccounts: [], cards: [], cardholders: [], upcomingInstallments: [] },
 }
 
 async function waitingCard() {

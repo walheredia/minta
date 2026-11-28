@@ -3,18 +3,21 @@ import {
   ConflictException,
   Injectable,
   Logger,
-  NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { householdIdOf } from '../households/household-of.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { alreadyImportedMessage, liveImport } from './earlier-import.js';
+import { householdImportOr404 } from './household-import.js';
+import { canDismiss, canRetry, canUndo, isWaitingForPassword } from './import-status.js';
 import { LockedPdfs } from './locked-pdfs.js';
 import { openPdf } from './pdf-decryption.js';
 import type { ImportContext } from './pipeline/import-context.js';
+import { FAILURE_REASONS, ImportFailure, failImports } from './pipeline/import-failure.js';
 import { StatementImportQuota } from './import-quota.js';
 import { StatementImportPipeline } from './pipeline/import-pipeline.js';
-import { undoInstallments } from './pipeline/installments-step.js';
+import { undoBlockedByLaterBilling, undoInstallments } from './pipeline/installments-step.js';
+import { restoreReplacedExpenses } from './review/review-duplicates.js';
 import {
   statementImportWithResult,
   toStatementImportResponse,
@@ -22,9 +25,7 @@ import {
 import { groupUploads, type UploadedStatementFile, type UploadGroup } from './upload-groups.js';
 
 export const WRONG_PASSWORD = 'La contraseña no es correcta. Probá otra vez.';
-/** Failure of an import whose encrypted PDF is no longer held in memory. */
-export const PASSWORD_PDF_GONE =
-  'Pasó mucho tiempo sin la contraseña y no guardamos el PDF. Subilo otra vez.';
+const PASSWORD_PDF_GONE = new ImportFailure(FAILURE_REASONS.passwordPdfGone, false);
 
 /** Finished imports keep their status card this long. */
 const COMPLETED_VISIBLE_FOR_MS = 24 * 60 * 60 * 1000;
@@ -125,20 +126,15 @@ export class StatementImportsService {
    * The password is only used here, in memory: never stored or logged.
    */
   async submitPassword(userId: string, id: string, password: string) {
-    const householdId = await householdIdOf(this.prisma, userId);
-    const statementImport = await this.prisma.statementImport.findFirst({
-      where: { id, householdId },
-      select: { status: true },
-    });
-    if (!statementImport) throw new NotFoundException();
-    if (statementImport.status !== 'NEEDS_PASSWORD') {
+    const { statementImport } = await householdImportOr404(this.prisma, userId, id, { select: { status: true } });
+    if (!isWaitingForPassword(statementImport)) {
       throw new ConflictException('Esta importación no está esperando una contraseña.');
     }
 
     const locked = this.lockedPdfs.peek(id);
     if (!locked) {
       await this.failWaiting(id);
-      throw new ConflictException(PASSWORD_PDF_GONE);
+      throw new ConflictException(PASSWORD_PDF_GONE.reason);
     }
     const opened = openPdf(locked.pdf, password);
     if (opened.status !== 'OPEN') throw new UnprocessableEntityException(WRONG_PASSWORD);
@@ -164,15 +160,7 @@ export class StatementImportsService {
   }
 
   private async failWaiting(id: string): Promise<void> {
-    await this.prisma.statementImport.updateMany({
-      where: { id, status: 'NEEDS_PASSWORD' },
-      data: {
-        status: 'FAILED',
-        failureReason: PASSWORD_PDF_GONE,
-        failureCountsAgainstQuota: false,
-        finishedAt: new Date(),
-      },
-    });
+    await failImports(this.prisma, PASSWORD_PDF_GONE, { id, from: ['NEEDS_PASSWORD'] });
   }
 
   /**
@@ -210,41 +198,41 @@ export class StatementImportsService {
   }
 
   async findOne(userId: string, id: string) {
-    const householdId = await householdIdOf(this.prisma, userId);
-    const statementImport = await this.prisma.statementImport.findFirst({
-      where: { id, householdId },
-      ...statementImportWithResult,
-    });
-    if (!statementImport) throw new NotFoundException();
+    const { statementImport } = await householdImportOr404(
+      this.prisma,
+      userId,
+      id,
+      statementImportWithResult,
+    );
     return toStatementImportResponse(statementImport);
   }
 
   /**
    * Undoes a whole import (spec, `DELETE /api/statement-imports/:id`): its
    * Expenses, Statement Lines and the Upcoming Installments it created go;
-   * those it consumed are PENDING again. Card Accounts, Cards, Cardholders
+   * those it consumed are PENDING again; hand-entered Expenses its review
+   * replaced come back. Card Accounts, Cards, Cardholders
    * and Merchant Rules stay. The import is kept, marked undone, so it still
    * counts against the monthly quota but no longer blocks re-importing its
    * file or Statement.
    */
   async undo(userId: string, id: string): Promise<void> {
-    const householdId = await householdIdOf(this.prisma, userId);
     await this.prisma.$transaction(async (tx) => {
-      const statementImport = await tx.statementImport.findFirst({
-        where: { id, householdId },
-        select: { status: true, undoneAt: true },
-      });
-      if (!statementImport) throw new NotFoundException();
+      const { statementImport } = await householdImportOr404(tx, userId, id, { select: { status: true, undoneAt: true } });
       if (statementImport.undoneAt) {
         throw new ConflictException('Esta importación ya se deshizo.');
       }
-      if (statementImport.status !== 'COMPLETED' && statementImport.status !== 'READY_FOR_REVIEW') {
+      if (!canUndo(statementImport)) {
         throw new ConflictException('Esta importación no cargó gastos: no hay nada que deshacer.');
       }
+
+      const blocked = await undoBlockedByLaterBilling(tx, id);
+      if (blocked) throw new ConflictException(blocked);
 
       await tx.statementLine.deleteMany({ where: { statementImportId: id } });
       await tx.expense.deleteMany({ where: { statementImportId: id } });
       await undoInstallments(tx, id);
+      await restoreReplacedExpenses(tx, id);
       await tx.statementImport.update({ where: { id }, data: { undoneAt: new Date() } });
     });
   }
@@ -259,13 +247,8 @@ export class StatementImportsService {
    * 0008): the answer is always a 409 and the UI re-opens the picker.
    */
   async retry(userId: string, id: string): Promise<never> {
-    const householdId = await householdIdOf(this.prisma, userId);
-    const statementImport = await this.prisma.statementImport.findFirst({
-      where: { id, householdId },
-      select: { status: true },
-    });
-    if (!statementImport) throw new NotFoundException();
-    if (statementImport.status !== 'FAILED') {
+    const { statementImport } = await householdImportOr404(this.prisma, userId, id, { select: { status: true } });
+    if (!canRetry(statementImport)) {
       throw new ConflictException('Esta importación no falló.');
     }
     throw new ConflictException('No guardamos el archivo: volvé a subir el resumen.');
@@ -273,13 +256,8 @@ export class StatementImportsService {
 
   /** Hides a finished import's status card. */
   async dismiss(userId: string, id: string): Promise<void> {
-    const householdId = await householdIdOf(this.prisma, userId);
-    const statementImport = await this.prisma.statementImport.findFirst({
-      where: { id, householdId },
-      select: { status: true },
-    });
-    if (!statementImport) throw new NotFoundException();
-    if (statementImport.status !== 'COMPLETED' && statementImport.status !== 'FAILED') {
+    const { statementImport } = await householdImportOr404(this.prisma, userId, id, { select: { status: true } });
+    if (!canDismiss(statementImport)) {
       throw new ConflictException('Esta importación todavía no terminó.');
     }
     await this.prisma.statementImport.update({ where: { id }, data: { dismissedAt: new Date() } });

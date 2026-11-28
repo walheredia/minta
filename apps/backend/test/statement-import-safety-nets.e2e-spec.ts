@@ -156,6 +156,19 @@ describe('Statement Import safety nets (e2e)', () => {
       expect(result.totalsCheck.currencies.map((check: { currency: string }) => check.currency)).toEqual(['ARS']);
     });
 
+    it('leaves balance adjustments such as a debt transfer out of both sides', async () => {
+      const agent = await registerAndLogin(email);
+
+      // No subtotal printed: 28540 balance due includes a 1540 debt transfer
+      // that is neither a charge nor a payment.
+      const result = await importStatement(agent, 'bbva-two-cardholders-2026-10');
+
+      expect(result.totalsCheck).toEqual({
+        status: 'MATCHES',
+        currencies: [{ currency: 'ARS', declared: '27000.00', extracted: '27000.00', difference: '0.00' }],
+      });
+    });
+
     it('has nothing to check before the Statement is read', async () => {
       const agent = await registerAndLogin(email);
 

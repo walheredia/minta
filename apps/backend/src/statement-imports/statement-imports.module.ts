@@ -13,6 +13,7 @@ import { StatementImportReviewService } from './review/statement-import-review.s
 import { StatementImportsController } from './statement-imports.controller.js';
 import { StatementImportsService } from './statement-imports.service.js';
 import { UpcomingInstallmentsController } from './upcoming-installments.controller.js';
+import { UpcomingInstallmentsService } from './upcoming-installments.service.js';
 
 /**
  * `STATEMENT_EXTRACTOR=fake` swaps Claude for the fixture-backed fake, for
@@ -31,6 +32,7 @@ function statementExtractorFromEnv(): StatementExtractor {
   providers: [
     StatementImportsService,
     StatementImportReviewService,
+    UpcomingInstallmentsService,
     StatementImportPipeline,
     LockedPdfs,
     StatementImportQuota,

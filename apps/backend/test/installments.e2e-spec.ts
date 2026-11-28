@@ -233,6 +233,25 @@ describe('Installments (e2e)', () => {
       expect(await upcomingOf(agent)).toEqual(afterOctober);
     });
 
+    it('keeps the earlier import from being undone while a later one billed its installments', async () => {
+      const agent = await registerAndLogin();
+      const october = await importStatement(agent, OCTOBER);
+      const november = await importStatement(agent, NOVEMBER);
+      const afterNovember = await upcomingOf(agent);
+
+      const refused = await agent.delete(`/api/statement-imports/${october.id}`).expect(409);
+
+      expect(refused.body.message).toBe(
+        'Primero deshacé la importación del resumen que cierra el 28/11: ya cobró cuotas de esta.',
+      );
+      expect(await upcomingOf(agent)).toEqual(afterNovember);
+      expect(await expensesOf(agent)).toHaveLength(8);
+
+      await agent.delete(`/api/statement-imports/${november.id}`).expect(204);
+      await agent.delete(`/api/statement-imports/${october.id}`).expect(204);
+      expect(await upcomingOf(agent)).toEqual([]);
+    });
+
     it('keeps other Households out of its Upcoming Installments', async () => {
       const agent = await registerAndLogin();
       await importStatement(agent, OCTOBER);

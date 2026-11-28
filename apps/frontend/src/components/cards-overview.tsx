@@ -2,18 +2,19 @@
 
 import { useCallback, useEffect, useId, useState } from "react"
 import Link from "next/link"
-import { CircleAlert, CreditCard } from "lucide-react"
+import { CreditCard } from "lucide-react"
 import { CardAccountCard } from "@/components/card-account-card"
 import { CardholdersSection } from "@/components/cardholders-section"
-import { Button, buttonVariants } from "@/components/ui/button"
+import { LoadError, loadJson, type LoadFailure } from "@/components/load-error"
+import { StatTile } from "@/components/stat-tile"
+import { buttonVariants } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { apiFetch } from "@/lib/api-client"
 import { CURRENCIES, type CardAccountsOverview, type Cardholder } from "@/lib/card-accounts"
-import { formatAmount } from "@/lib/expenses"
 
 type LoadState =
   | { status: "loading" }
-  | { status: "error"; message: string }
+  | { status: "error"; failure: LoadFailure }
   | { status: "ready"; overview: CardAccountsOverview }
 
 const overline = "text-xs font-medium uppercase tracking-wider text-muted-foreground"
@@ -26,16 +27,8 @@ export function CardsOverview() {
   const [state, setState] = useState<LoadState>({ status: "loading" })
 
   const load = useCallback(async () => {
-    try {
-      const response = await apiFetch("/api/card-accounts")
-      if (!response.ok) {
-        setState({ status: "error", message: "No pudimos cargar tus tarjetas. Probá otra vez." })
-        return
-      }
-      setState({ status: "ready", overview: (await response.json()) as CardAccountsOverview })
-    } catch {
-      setState({ status: "error", message: "Sin conexión con el servidor. Revisá tu internet y probá otra vez." })
-    }
+    const loaded = await loadJson<CardAccountsOverview>(() => apiFetch("/api/card-accounts"))
+    setState("failure" in loaded ? { status: "error", failure: loaded.failure } : { status: "ready", overview: loaded.data })
   }, [])
 
   useEffect(() => {
@@ -120,24 +113,14 @@ export function CardsOverview() {
       {state.status === "loading" && <LoadingState />}
 
       {state.status === "error" && (
-        <div
-          role="alert"
-          className="flex flex-col items-start gap-3 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive sm:flex-row sm:items-center sm:justify-between"
-        >
-          <span className="flex items-start gap-2">
-            <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-            <span>{state.message}</span>
-          </span>
-          <Button
-            variant="outline"
-            onClick={() => {
-              setState({ status: "loading" })
-              void load()
-            }}
-          >
-            Reintentar
-          </Button>
-        </div>
+        <LoadError
+          title="No pudimos cargar tus tarjetas."
+          failure={state.failure}
+          onRetry={() => {
+            setState({ status: "loading" })
+            void load()
+          }}
+        />
       )}
 
       {state.status === "ready" && state.overview.cardAccounts.length === 0 && <EmptyState />}
@@ -179,17 +162,15 @@ function CommitmentTiles({ commitment }: { commitment: CardAccountsOverview["com
       <h2 id={headingId} className={overline}>
         Comprometido para los próximos resúmenes
       </h2>
-      <div className="grid grid-cols-2 gap-3 sm:max-w-xl">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4">
         {CURRENCIES.map((currency) => (
-          <div
+          <StatTile
             key={currency}
-            className="flex min-w-0 flex-col gap-1 rounded-xl bg-card px-4 py-3 shadow-xs ring-1 ring-foreground/10 dark:shadow-none"
-          >
-            <span className="text-xs text-muted-foreground">{currency === "ARS" ? "Pesos" : "Dólares"}</span>
-            <span className="truncate text-2xl font-semibold tracking-tight tabular-nums sm:text-3xl">
-              {formatAmount(commitment[currency] ?? 0, currency)}
-            </span>
-          </div>
+            label={currency === "ARS" ? "En pesos" : "En dólares"}
+            currency={currency}
+            amount={commitment[currency] ?? 0}
+            figureTestId={`commitment-${currency}`}
+          />
         ))}
       </div>
     </section>
@@ -218,9 +199,9 @@ function LoadingState() {
     <div aria-busy="true" aria-label="Cargando tarjetas" className="flex flex-col gap-8">
       <div className="flex flex-col gap-3">
         <Skeleton className="h-4 w-64" />
-        <div className="grid grid-cols-2 gap-3 sm:max-w-xl">
-          <Skeleton className="h-20 rounded-xl" />
-          <Skeleton className="h-20 rounded-xl" />
+        <div className="grid grid-cols-2 gap-3 sm:gap-4">
+          <Skeleton className="h-24 rounded-xl" />
+          <Skeleton className="h-24 rounded-xl" />
         </div>
       </div>
       <div className="grid gap-4 lg:grid-cols-2">

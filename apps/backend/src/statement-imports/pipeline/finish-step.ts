@@ -1,8 +1,7 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { needsReview } from '../review/review-status.js';
-import type { CardDirectory } from './cards-step.js';
-import type { ImportContext, ReadStatement } from './import-context.js';
-import type { CurrencyTotals } from './lines-step.js';
+import type { CardsStep } from './import-context.js';
+import type { LineTotals } from './lines-step.js';
 
 function decimalOrNull(value: string | null | undefined): Prisma.Decimal | null {
   return value == null ? null : new Prisma.Decimal(value);
@@ -15,11 +14,8 @@ function decimalOrNull(value: string | null | undefined): Prisma.Decimal | null 
  * Pending Review or a possible duplicate is unresolved, else COMPLETED.
  */
 export async function finishImport(
-  tx: Prisma.TransactionClient,
-  context: ImportContext,
-  extraction: ReadStatement,
-  cards: CardDirectory,
-  extractedCharges: CurrencyTotals,
+  { tx, context, extraction, cards }: CardsStep,
+  lineTotals: LineTotals,
 ): Promise<void> {
   const { statement } = extraction;
   const { ARS, USD } = statement.totals;
@@ -41,8 +37,10 @@ export async function finishImport(
       declaredPaymentsUsd: decimalOrNull(USD?.payments),
       declaredChargesArs: decimalOrNull(ARS?.periodCharges),
       declaredChargesUsd: decimalOrNull(USD?.periodCharges),
-      extractedChargesArs: extractedCharges.ARS,
-      extractedChargesUsd: extractedCharges.USD,
+      extractedChargesArs: lineTotals.charges.ARS,
+      extractedChargesUsd: lineTotals.charges.USD,
+      extractedAdjustmentsArs: lineTotals.adjustments.ARS,
+      extractedAdjustmentsUsd: lineTotals.adjustments.USD,
       upcomingInstallmentTotals: extraction.upcomingInstallmentTotals ?? Prisma.DbNull,
     },
   });

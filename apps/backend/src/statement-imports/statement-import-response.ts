@@ -1,7 +1,7 @@
 import { Prisma } from '../generated/prisma/client.js';
 import { possibleDuplicatesInclude, reviewDuplicatesOf } from './review/review-duplicates.js';
 import { reviewExpenseSelect, reviewGroupsOf } from './review/review-groups.js';
-import { totalsCheckOf } from './totals-check.js';
+import { totalsCheckOf, type StoredTotals } from './totals-check.js';
 import { toUpcomingInstallmentResponse, upcomingInstallmentOrder } from './upcoming-installment-response.js';
 
 const orderOfCreation = [{ createdAt: 'asc' as const }, { id: 'asc' as const }];
@@ -82,6 +82,7 @@ export function toStatementImportResponse(statementImport: StatementImportWithRe
           dueDate: isoDate(statementImport.dueDate),
           // The "cuotas a vencer" section as declared: per-month aggregates.
           upcomingInstallmentTotals: statementImport.upcomingInstallmentTotals,
+          currencies: statementCurrencies(statementImport, totals),
         }
       : null,
     summary: extracted
@@ -125,6 +126,34 @@ export function toStatementImportResponse(statementImport: StatementImportWithRe
       upcomingInstallments: statementImport.createdUpcomingInstallments.map(toUpcomingInstallmentResponse),
     },
   };
+}
+
+/**
+ * The Currencies a Statement deals in: those it declares any total for, or
+ * that its lines were recorded in. A peso-only Statement has no USD figures
+ * to show, so its review leaves the dollar tile out.
+ */
+function statementCurrencies(
+  statementImport: StoredTotals,
+  totals: Record<'ARS' | 'USD', Prisma.Decimal>,
+): ('ARS' | 'USD')[] {
+  const declares = {
+    ARS: [
+      statementImport.declaredBalanceDueArs,
+      statementImport.declaredPreviousBalanceArs,
+      statementImport.declaredPaymentsArs,
+      statementImport.declaredChargesArs,
+    ],
+    USD: [
+      statementImport.declaredBalanceDueUsd,
+      statementImport.declaredPreviousBalanceUsd,
+      statementImport.declaredPaymentsUsd,
+      statementImport.declaredChargesUsd,
+    ],
+  };
+  return (['ARS', 'USD'] as const).filter(
+    (currency) => declares[currency].some((figure) => figure !== null) || !totals[currency].isZero(),
+  );
 }
 
 export type StatementImportResponse = ReturnType<typeof toStatementImportResponse>;

@@ -125,7 +125,7 @@ Governing decisions: ADR 0002 (real Currency, no conversion), ADR 0004 (System a
   - Identity: householdId, cardAccountId, merchantKey, merchant display name, purchaseDate, number, count.
   - Amount: amount, Currency.
   - Expected billing month (derived from the source Statement's closing month plus the installments still to go).
-  - Status: PENDING | MISSING | DISMISSED, plus the source statementImportId.
+  - Status: PENDING | MISSING | DISMISSED | BILLED, plus the source statementImportId. BILLED marks one a later Statement consumed, so the billing history survives (and undo can restore it). MISSING ones can still be reconciled when a later Statement bills them after all.
 - **MerchantRule:** householdId, merchantKey, systemCategoryId or householdCategoryId (exactly one, same CHECK pattern as Expense), updatedByUserId. Unique on (householdId, merchantKey).
 - **System Category catalog:** gains "Impuestos y percepciones". It is applied by the existing idempotent sync.
 
@@ -155,9 +155,9 @@ Governing decisions: ADR 0002 (real Currency, no conversion), ADR 0004 (System a
 
 **Import pipeline** (in-process background work, ADR 0001)
 1. **Quota.** Check per Household and calendar month: 10 PDF imports and 50 images. Imports FAILED on Minta's or the API's side don't count. Undone imports do count.
-2. **Grouping.** Each PDF is its own import. Images uploaded together form one import. At most 5 files per upload and 5 images per import.
-3. **Duplicate file.** A matching fileHash in the Household means immediate rejection, before any API call.
-4. **Password.** Encrypted PDFs are first opened with an empty password (most bank PDFs only restrict permissions). Only when that fails does the import go to NEEDS_PASSWORD. The PDF is decrypted in memory with a PDF library that supports it (e.g. mupdf). The password is never persisted or logged. A wrong password stays in NEEDS_PASSWORD with an error.
+2. **Grouping.** Each PDF is its own import. Images uploaded together form one import. At most 5 files per upload and 5 images per import. A PDF may weigh up to 20 MB and an image up to 5 MB (the Claude API's per-image limit).
+3. **Duplicate file.** A matching fileHash in the Household means immediate rejection (`409`), before any API call. Undone and FAILED imports don't block re-importing their file or Statement.
+4. **Password.** Encrypted PDFs are first opened with an empty password (most bank PDFs only restrict permissions). Only when that fails does the import go to NEEDS_PASSWORD. The PDF is decrypted in memory with a PDF library that supports it (e.g. mupdf). The password is never persisted or logged. A wrong password stays in NEEDS_PASSWORD with an error. An import left in NEEDS_PASSWORD for 2 hours becomes FAILED (its in-memory file is gone), and so does every NEEDS_PASSWORD import at backend start.
 5. **Extraction.** Call the Statement Extractor. If the result is "not a statement" or "mixed screenshots", the import FAILED with that reason (it doesn't count against quota).
 6. **Duplicate Statement.** If (Card Account, closingDate) was already imported, the import FAILED with a message naming the earlier import.
 7. **Cards.** Upsert Cardholders (matched by name within the Household), Card Accounts and Cards. Remember which were created, for the import result.
@@ -182,29 +182,34 @@ Governing decisions: ADR 0002 (real Currency, no conversion), ADR 0004 (System a
 **API** (all authenticated, Household-scoped; another Household's resource is a 404)
 - **Create:** `POST /api/statement-imports` (multipart: `files[]`) creates one import per PDF and one for the image group. It returns `202` with `[{ id, status }]`. Errors:
   - quota exceeded: `429` with remaining quota and reset date;
-  - more than 5 files, unsupported type or oversize: `400`.
+  - more than 5 files, unsupported type or oversize (PDF over 20 MB, image over 5 MB): `400`;
+  - a file the Household already imported: `409`.
 - **Read:**
   - `GET /api/statement-imports?active=true` returns the imports to show as status cards: not yet COMPLETED, or completed in the last 24h.
   - `GET /api/statement-imports/:id` returns the status and, when extracted, the result:
-    - counts and totals per Currency;
+    - counts and totals per Currency, and the Currencies the Statement deals in (those it declares figures for or has lines in), so a peso-only Statement shows no dollar tile;
     - new Card Accounts, Cards and Cardholders;
     - refunds;
     - Upcoming Installments created;
     - the totals check;
-    - review groups by Merchant (Expenses, current category, pending flag);
-    - duplicate candidates.
+    - review groups by Merchant: the import's Pending Review Expenses only, each group with its best-guess category;
+    - unresolved duplicate candidates.
 - **Act on an import:**
   - `POST /api/statement-imports/:id/password { password }` resumes an import waiting for its password.
+  - `POST /api/statement-imports/:id/dismiss` takes a finished import off the status cards.
   - `POST /api/statement-imports/:id/retry` re-runs a FAILED import. That requires the file to be re-uploaded, so the endpoint answers `409` and the UI re-opens the picker. The originals are never stored.
   - `POST /api/statement-imports/:id/review` takes a batch:
     - `groups: [{ merchantKey, category: CategoryRef, remember: boolean, overrides: [{ expenseId, category }] }]`
     - `duplicates: [{ importedExpenseId, manualExpenseId, keep: "IMPORTED" | "BOTH" }]`
 
-    Reviewed Expenses stop being pending. `remember` upserts the Merchant Rule. `CategoryRef` is the existing SYSTEM / HOUSEHOLD / NEW shape.
+    Reviewed Expenses stop being pending. `remember` upserts the Merchant Rule. `keep: "IMPORTED"` deletes the hand-entered Expense but keeps a copy on the import, so undo restores it. `CategoryRef` is the existing SYSTEM / HOUSEHOLD / NEW shape.
   - `DELETE /api/statement-imports/:id` undoes the import:
     - deletes its Expenses, StatementLines and the Upcoming Installments it created;
-    - restores Upcoming Installments it had consumed to PENDING;
-    - keeps Merchant Rules and Card Accounts.
+    - restores Upcoming Installments it had consumed to PENDING (or MISSING) and those it flagged MISSING to PENDING;
+    - restores the hand-entered Expenses its review replaced;
+    - keeps Merchant Rules and Card Accounts;
+    - answers `409` when a later import that still stands billed Upcoming Installments this one created: undo the later one first.
+- **Upcoming Installments:** `GET /api/upcoming-installments` lists the Household's PENDING and MISSING ones; `POST /api/upcoming-installments/:id/dismiss` dismisses one ("No apareció").
 - **Quota:** `GET /api/statement-imports/quota` returns `{ pdf: { used, limit }, images: { used, limit }, resetsOn }`.
 - **Expenses:**
   - `GET /api/expenses` gains `?pendingReview=true`.

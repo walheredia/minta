@@ -159,14 +159,14 @@ describe('StatementImportsController: multiple files and screenshots (e2e)', () 
       .attach('files', ...pdf('visa-galicia-2026-11'))
       .attach('files', Buffer.from('hola'), { filename: 'notas.txt', contentType: 'text/plain' })
       .expect(400);
-    expect(unsupported.body.message).toBe('"notas.txt" no es un PDF ni una imagen. Subí el resumen en PDF o capturas.');
+    expect(unsupported.body.message).toBe('«notas.txt» no es un PDF ni una imagen. Subí el resumen en PDF o capturas.');
 
     const bigImage = Buffer.concat([fixtureImage('visa-galicia-2026-11'), Buffer.alloc(5 * 1024 * 1024)]);
     const oversize = await agent
       .post('/api/statement-imports')
       .attach('files', bigImage, { filename: 'enorme.png', contentType: 'image/png' })
       .expect(400);
-    expect(oversize.body.message).toBe('"enorme.png" pesa más de 5 MB.');
+    expect(oversize.body.message).toBe('«enorme.png» pesa más de 5 MB.');
 
     expect(extractor.calls).toEqual([]);
     expect(await prisma.statementImport.count({ where: { startedBy: { email } } })).toBe(0);

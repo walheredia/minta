@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { StatementImportReview } from "./statement-import-review"
 import type { ExpenseCategory } from "@/lib/expenses"
-import type { PossibleDuplicate, ReviewGroup, StatementImport } from "@/lib/statement-imports"
+import type { PossibleDuplicate, ReviewGroup, StatementImport, UpcomingInstallment } from "@/lib/statement-imports"
 
 const push = vi.fn()
 
@@ -87,6 +87,7 @@ function anImport(
       cardAccount: { id: "acc_1", issuer: "Macro", alias: null, displayName: "Visa Macro" },
       closingDate: "2026-11-25",
       dueDate: "2026-12-07",
+      currencies: ["ARS", "USD"],
     },
     summary: {
       expenseCount: 5,
@@ -94,7 +95,7 @@ function anImport(
       totals: { ARS: "88500.00", USD: "1.99" },
       refunds: [],
     },
-    created: { cardAccounts: [], cards: [], cardholders: [] },
+    created: { cardAccounts: [], cards: [], cardholders: [], upcomingInstallments: [] },
     totalsCheck: null,
     undoneAt: null,
     review: { groups, duplicates },
@@ -141,7 +142,7 @@ describe("StatementImportReview", () => {
   it("shows the Statement with its totals and one group per Merchant, prefilled with the best guess", async () => {
     serve({ "/api/statement-imports/imp_1": () => jsonResponse(200, anImport([mercadoLibre, kiosco])) })
 
-    render(<StatementImportReview statementImportId="imp_1" />)
+    render(<StatementImportReview statementImportId="imp_1" viewerId="usr_lucia" />)
 
     expect(await screen.findByRole("heading", { name: "Visa Macro" })).toBeInTheDocument()
     expect(screen.getByText(/cierre 25\/11/i)).toBeInTheDocument()
@@ -158,7 +159,7 @@ describe("StatementImportReview", () => {
       "/api/statement-imports/imp_1/review": () => jsonResponse(200, anImport([])),
       "/api/statement-imports/imp_1": () => jsonResponse(200, anImport([mercadoLibre, kiosco])),
     })
-    render(<StatementImportReview statementImportId="imp_1" />)
+    render(<StatementImportReview statementImportId="imp_1" viewerId="usr_lucia" />)
     const group = await groupNamed("MercadoLibre")
 
     await pick(within(group).getByLabelText("Tipo de gasto"), "elec", /electrónica/i)
@@ -179,7 +180,7 @@ describe("StatementImportReview", () => {
       "/api/statement-imports/imp_1/review": () => jsonResponse(200, anImport([])),
       "/api/statement-imports/imp_1": () => jsonResponse(200, anImport([mercadoLibre])),
     })
-    render(<StatementImportReview statementImportId="imp_1" />)
+    render(<StatementImportReview statementImportId="imp_1" viewerId="usr_lucia" />)
     const group = await groupNamed("MercadoLibre")
 
     fireEvent.click(within(group).getByRole("checkbox", { name: "Recordar para este comercio" }))
@@ -194,7 +195,7 @@ describe("StatementImportReview", () => {
       "/api/statement-imports/imp_1/review": () => jsonResponse(200, anImport([])),
       "/api/statement-imports/imp_1": () => jsonResponse(200, anImport([mercadoLibre])),
     })
-    render(<StatementImportReview statementImportId="imp_1" />)
+    render(<StatementImportReview statementImportId="imp_1" viewerId="usr_lucia" />)
     const group = await groupNamed("MercadoLibre")
 
     await pick(within(group).getByLabelText("Tipo de gasto"), "elec", /electrónica/i)
@@ -212,10 +213,43 @@ describe("StatementImportReview", () => {
     })
   })
 
+  it("lists the Upcoming Installments the import created, one line per purchase", async () => {
+    const upcoming = (number: number, overrides: Partial<UpcomingInstallment> = {}): UpcomingInstallment => ({
+      id: `up_${number}`,
+      cardAccountId: "acc_1",
+      merchantName: "Sport 78",
+      purchaseDate: "2026-10-13",
+      number,
+      count: 6,
+      amount: "10000",
+      currency: "ARS",
+      expectedBillingMonth: "2026-11",
+      status: "PENDING",
+      ...overrides,
+    })
+    const created = {
+      cardAccounts: [],
+      cards: [],
+      cardholders: [],
+      upcomingInstallments: [
+        ...[2, 3, 4, 5, 6].map((number) => upcoming(number)),
+        upcoming(2, { id: "up_skill", merchantName: "Skillshare", count: 3, amount: "12", currency: "USD" }),
+      ],
+    }
+    serve({ "/api/statement-imports/imp_1": () => jsonResponse(200, anImport([], { created })) })
+
+    render(<StatementImportReview statementImportId="imp_1" viewerId="usr_lucia" />)
+
+    const news = await screen.findByRole("region", { name: "Nuevo en esta importación" })
+    expect(within(news).getByText(/Sport 78 · 5 cuotas de \$\s?10\.000,00/)).toBeInTheDocument()
+    expect(within(news).getByText(/Skillshare · 1 cuota de US\$\s?12,00/)).toBeInTheDocument()
+    expect(within(news).getAllByText("Cuotas pendientes")).toHaveLength(2)
+  })
+
   it("says everything is classified when nothing is pending", async () => {
     serve({ "/api/statement-imports/imp_1": () => jsonResponse(200, anImport([])) })
 
-    render(<StatementImportReview statementImportId="imp_1" />)
+    render(<StatementImportReview statementImportId="imp_1" viewerId="usr_lucia" />)
 
     expect(await screen.findByText("Todo clasificado")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Volver a Gastos" })).toHaveAttribute("href", "/gastos")
@@ -225,7 +259,7 @@ describe("StatementImportReview", () => {
   it("offers to leave the review for later", async () => {
     serve({ "/api/statement-imports/imp_1": () => jsonResponse(200, anImport([kiosco])) })
 
-    render(<StatementImportReview statementImportId="imp_1" />)
+    render(<StatementImportReview statementImportId="imp_1" viewerId="usr_lucia" />)
 
     expect(await screen.findByRole("link", { name: "Dejar para después" })).toHaveAttribute("href", "/gastos")
   })
@@ -236,12 +270,79 @@ describe("StatementImportReview", () => {
       "/api/statement-imports/imp_1": () =>
         ++attempts === 1 ? jsonResponse(500, {}) : jsonResponse(200, anImport([kiosco])),
     })
-    render(<StatementImportReview statementImportId="imp_1" />)
+    render(<StatementImportReview statementImportId="imp_1" viewerId="usr_lucia" />)
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos cargar la importación.")
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent("No pudimos cargar la importación.")
+    expect(alert).toHaveTextContent("Algo falló de nuestro lado. Probá otra vez.")
     fireEvent.click(screen.getByRole("button", { name: "Reintentar" }))
 
     expect(await groupNamed("Kiosco El Pato")).toBeInTheDocument()
+  })
+
+  it("asks to check the connection when the server can't be reached", async () => {
+    vi.mocked(fetch).mockRejectedValue(new TypeError("Failed to fetch"))
+
+    render(<StatementImportReview statementImportId="imp_1" viewerId="usr_lucia" />)
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "No pudimos cargar la importación. Revisá tu conexión y probá otra vez."
+    )
+  })
+
+  it("leaves out the dollar tile when the Statement has no dollar figures", async () => {
+    const pesosOnly = anImport([kiosco])
+    serve({
+      "/api/statement-imports/imp_1": () =>
+        jsonResponse(200, {
+          ...pesosOnly,
+          statement: { ...pesosOnly.statement!, currencies: ["ARS"] },
+          summary: { ...pesosOnly.summary!, totals: { ARS: "3500.00", USD: "0.00" } },
+        }),
+    })
+
+    render(<StatementImportReview statementImportId="imp_1" viewerId="usr_lucia" />)
+
+    expect(await screen.findByTestId("import-total-ARS")).toHaveTextContent(/3\.500,00/)
+    expect(screen.queryByTestId("import-total-USD")).not.toBeInTheDocument()
+  })
+
+  describe("a failed import", () => {
+    const failed = anImport([], {
+      status: "FAILED",
+      failureReason: "Este archivo no parece un resumen de tarjeta. Subí el PDF del resumen que te manda el banco.",
+      statement: null,
+      summary: null,
+      review: { groups: [], duplicates: [] },
+    })
+
+    it("says what happened and offers to upload the file again", async () => {
+      serve({
+        "/api/statement-imports/imp_1": () => jsonResponse(200, failed),
+        "/api/statement-imports": () => jsonResponse(202, [{ id: "imp_2", status: "PROCESSING" }]),
+      })
+
+      render(<StatementImportReview statementImportId="imp_1" viewerId="usr_lucia" />)
+
+      const alert = await screen.findByRole("alert")
+      expect(within(alert).getByText("No pudimos importar el resumen")).toBeInTheDocument()
+      expect(within(alert).getByText(/no parece un resumen de tarjeta/)).toBeInTheDocument()
+      expect(within(alert).getByRole("button", { name: "Reintentar" })).toBeInTheDocument()
+
+      const picker = screen.getByLabelText("Elegir resumen en PDF o capturas")
+      fireEvent.change(picker, { target: { files: [new File(["%PDF-1.7"], "resumen.pdf", { type: "application/pdf" })] } })
+
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/gastos"))
+    })
+  })
+
+  it("says the viewer entered a duplicate by hand as \"vos\"", async () => {
+    const mine = { ...cotoDuplicate, manual: { ...cotoDuplicate.manual, recordedBy: { id: "usr_lucia", name: "lucia" } } }
+    serve({ "/api/statement-imports/imp_1": () => jsonResponse(200, anImport([], {}, [mine])) })
+
+    render(<StatementImportReview statementImportId="imp_1" viewerId="usr_lucia" />)
+
+    expect(await screen.findByRole("group", { name: "Cargado a mano por vos" })).toBeInTheDocument()
   })
 
   it("keeps the decisions on screen when saving fails", async () => {
@@ -249,7 +350,7 @@ describe("StatementImportReview", () => {
       "/api/statement-imports/imp_1/review": () => jsonResponse(500, {}),
       "/api/statement-imports/imp_1": () => jsonResponse(200, anImport([kiosco])),
     })
-    render(<StatementImportReview statementImportId="imp_1" />)
+    render(<StatementImportReview statementImportId="imp_1" viewerId="usr_lucia" />)
     await groupNamed("Kiosco El Pato")
 
     fireEvent.click(screen.getByRole("button", { name: "Guardar revisión" }))
@@ -262,7 +363,7 @@ describe("StatementImportReview", () => {
     it("shows each imported Expense beside the hand-entered one it may repeat", async () => {
       serve({ "/api/statement-imports/imp_1": () => jsonResponse(200, anImport([], {}, [cotoDuplicate])) })
 
-      render(<StatementImportReview statementImportId="imp_1" />)
+      render(<StatementImportReview statementImportId="imp_1" viewerId="usr_lucia" />)
 
       expect(await screen.findByRole("heading", { name: "Posibles duplicados" })).toBeInTheDocument()
       const pair = await groupNamed("Posible duplicado de Coto")
@@ -284,7 +385,7 @@ describe("StatementImportReview", () => {
         "/api/statement-imports/imp_1": () =>
           jsonResponse(200, anImport([], {}, [cotoDuplicate, naftaDuplicate])),
       })
-      render(<StatementImportReview statementImportId="imp_1" />)
+      render(<StatementImportReview statementImportId="imp_1" viewerId="usr_lucia" />)
       const coto = await groupNamed("Posible duplicado de Coto")
 
       fireEvent.click(within(coto).getByRole("button", { name: "Quedarme con el importado" }))
@@ -302,7 +403,7 @@ describe("StatementImportReview", () => {
         "/api/statement-imports/imp_1/review": () => jsonResponse(200, anImport([], {}, [])),
         "/api/statement-imports/imp_1": () => jsonResponse(200, anImport([], {}, [cotoDuplicate])),
       })
-      render(<StatementImportReview statementImportId="imp_1" />)
+      render(<StatementImportReview statementImportId="imp_1" viewerId="usr_lucia" />)
       const pair = await groupNamed("Posible duplicado de Coto")
       const keepImported = within(pair).getByRole("button", { name: "Quedarme con el importado" })
       const different = within(pair).getByRole("button", { name: "Son distintos" })
@@ -325,7 +426,7 @@ describe("StatementImportReview", () => {
 
     it("asks for a decision before saving when only duplicates are left", async () => {
       serve({ "/api/statement-imports/imp_1": () => jsonResponse(200, anImport([], {}, [cotoDuplicate])) })
-      render(<StatementImportReview statementImportId="imp_1" />)
+      render(<StatementImportReview statementImportId="imp_1" viewerId="usr_lucia" />)
       await groupNamed("Posible duplicado de Coto")
 
       fireEvent.click(screen.getByRole("button", { name: "Guardar revisión" }))
@@ -347,7 +448,7 @@ describe("StatementImportReview", () => {
         },
       })
       serve({ "/api/statement-imports/imp_1": () => jsonResponse(200, mismatch) })
-      render(<StatementImportReview statementImportId="imp_1" />)
+      render(<StatementImportReview statementImportId="imp_1" viewerId="usr_lucia" />)
 
       const warning = await screen.findByText("Lo que leímos no suma lo mismo que el resumen.")
       const panel = warning.closest("[role=status]") as HTMLElement
@@ -365,7 +466,7 @@ describe("StatementImportReview", () => {
         },
       })
       serve({ "/api/statement-imports/imp_1": () => jsonResponse(200, matches) })
-      render(<StatementImportReview statementImportId="imp_1" />)
+      render(<StatementImportReview statementImportId="imp_1" viewerId="usr_lucia" />)
       await groupNamed("Kiosco El Pato")
 
       expect(screen.queryByText("Lo que leímos no suma lo mismo que el resumen.")).not.toBeInTheDocument()
@@ -382,7 +483,7 @@ describe("StatementImportReview", () => {
         "/api/statement-imports/imp_1": (init) =>
           init?.method === "DELETE" ? ({ ok: true, status: 204 } as Response) : jsonResponse(200, anImport([kiosco])),
       })
-      render(<StatementImportReview statementImportId="imp_1" />)
+      render(<StatementImportReview statementImportId="imp_1" viewerId="usr_lucia" />)
       await groupNamed("Kiosco El Pato")
 
       fireEvent.click(screen.getByRole("button", { name: "Deshacer importación" }))
@@ -401,7 +502,7 @@ describe("StatementImportReview", () => {
             ? jsonResponse(409, { message: "Esta importación ya se deshizo." })
             : jsonResponse(200, anImport([kiosco])),
       })
-      render(<StatementImportReview statementImportId="imp_1" />)
+      render(<StatementImportReview statementImportId="imp_1" viewerId="usr_lucia" />)
       await groupNamed("Kiosco El Pato")
 
       fireEvent.click(screen.getByRole("button", { name: "Deshacer importación" }))
@@ -414,7 +515,7 @@ describe("StatementImportReview", () => {
     it("shows an undone import as undone, with nothing to review or undo", async () => {
       const undone = anImport([], { undoneAt: "2026-11-28T13:00:00.000Z", summary: null })
       serve({ "/api/statement-imports/imp_1": () => jsonResponse(200, undone) })
-      render(<StatementImportReview statementImportId="imp_1" />)
+      render(<StatementImportReview statementImportId="imp_1" viewerId="usr_lucia" />)
 
       expect(await screen.findByText("Deshiciste esta importación")).toBeInTheDocument()
       expect(screen.queryByRole("button", { name: "Deshacer importación" })).not.toBeInTheDocument()

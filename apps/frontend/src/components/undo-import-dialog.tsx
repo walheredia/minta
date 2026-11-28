@@ -65,8 +65,9 @@ export function UndoImportDialog({ expenseCount, onUndo, label = "Deshacer", cla
           <Button
             type="button"
             variant="ghost"
+            size="compact"
             className={cn(
-              "-ml-2.5 h-10 self-start px-2.5 text-destructive hover:bg-destructive/10 hover:text-destructive pointer-fine:h-8",
+              "-ml-2.5 self-start text-destructive hover:bg-destructive/10 hover:text-destructive",
               className
             )}
           />

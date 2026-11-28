@@ -23,6 +23,8 @@ export interface StatementImport {
     cardAccount: { id: string; issuer: string; alias: string | null; displayName: string }
     closingDate: string
     dueDate: string
+    /** The Currencies the Statement prints figures for, or its lines were in. */
+    currencies: Currency[]
   } | null
   summary: {
     expenseCount: number
@@ -41,6 +43,8 @@ export interface StatementImport {
     cardAccounts: { id: string; issuer: string; displayName: string }[]
     cards: { id: string; label: string; lastFour: string | null; cardholderName: string; additional: boolean }[]
     cardholders: { id: string; name: string }[]
+    /** The installments still to come of the plans this Statement billed. */
+    upcomingInstallments: UpcomingInstallment[]
   }
   /** What is left to review. */
   review?: { groups: ReviewGroup[]; duplicates: PossibleDuplicate[] }
@@ -97,8 +101,8 @@ export function reviewPath(statementImportId: string): string {
 }
 
 // The API also sends `statement.upcomingInstallmentTotals`
-// (UpcomingInstallmentMonthTotal[] | null) and `created.upcomingInstallments`
-// (UpcomingInstallment[]); add them to StatementImport when a screen shows them.
+// (UpcomingInstallmentMonthTotal[] | null); add it to StatementImport when a
+// screen shows it.
 
 /** One month of a Statement's "cuotas a vencer" section, as declared. */
 export interface UpcomingInstallmentMonthTotal {
@@ -146,16 +150,19 @@ function expensesLabel(count: number): string {
   return count === 1 ? "1 gasto" : `${count} gastos`
 }
 
-/** "Visa Galicia · cierre 28/11 · 23 gastos", once the Statement was read. */
+/**
+ * "Visa Galicia · cierre 28/11 · 23 gastos", once the Statement was read.
+ * Short enough for one line at 390px: how many are left to review goes in
+ * the details.
+ */
 export function importHeadline(statementImport: StatementImport): string | null {
   const { statement, summary } = statementImport
   if (!statement || !summary) return null
-  const pending =
-    summary.pendingReviewCount > 0 ? `, ${summary.pendingReviewCount} por revisar` : ""
-  return `${statement.cardAccount.displayName} · cierre ${dayAndMonth(statement.closingDate)} · ${expensesLabel(summary.expenseCount)}${pending}`
+  return `${statement.cardAccount.displayName} · cierre ${dayAndMonth(statement.closingDate)} · ${expensesLabel(summary.expenseCount)}`
 }
 
-function cardName(card: StatementImport["created"]["cards"][number]): string {
+/** "Visa Gold ••1234", or just the label when no last four is known. */
+export function cardName(card: StatementImport["created"]["cards"][number]): string {
   return card.lastFour ? `${card.label} ••${card.lastFour}` : card.label
 }
 
@@ -221,14 +228,6 @@ export function totalsDifference(statementImport: StatementImport): string | nul
   return sentences.filter((sentence) => sentence !== null).join(" ")
 }
 
-/** Imports that recorded Expenses, so they can be undone. */
-export function canBeUndone(statementImport: StatementImport): boolean {
-  return (
-    statementImport.undoneAt === null &&
-    (statementImport.status === "COMPLETED" || statementImport.status === "READY_FOR_REVIEW")
-  )
-}
-
 /** The Household's monthly import quota, from `GET /api/statement-imports/quota`. */
 export interface ImportQuota {
   pdf: { used: number; limit: number }
@@ -273,6 +272,20 @@ export function quotaNotice(quota: ImportQuota): { message: string; exhausted: b
   return { message: sentence.charAt(0).toUpperCase() + sentence.slice(1), exhausted: false }
 }
 
-export function isFinished(statementImport: StatementImport): boolean {
-  return statementImport.status === "COMPLETED" || statementImport.status === "FAILED"
+/**
+ * The Upcoming Installments an import created, one entry per purchase:
+ * "Sport 78 · 5 cuotas de $ 10.000,00".
+ */
+export function upcomingPlans(upcoming: UpcomingInstallment[]): { key: string; label: string }[] {
+  const plans = new Map<string, { installment: UpcomingInstallment; count: number }>()
+  for (const installment of upcoming) {
+    const key = [installment.merchantName, installment.purchaseDate, installment.count, installment.amount, installment.currency].join("|")
+    const plan = plans.get(key)
+    if (plan) plan.count += 1
+    else plans.set(key, { installment, count: 1 })
+  }
+  return [...plans].map(([key, { installment, count }]) => ({
+    key,
+    label: `${installment.merchantName} · ${count === 1 ? "1 cuota" : `${count} cuotas`} de ${formatAmount(installment.amount, installment.currency)}`,
+  }))
 }

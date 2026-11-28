@@ -67,7 +67,7 @@ const processing: StatementImport = {
   summary: null,
   totalsCheck: null,
   undoneAt: null,
-  created: { cardAccounts: [], cards: [], cardholders: [] },
+  created: { cardAccounts: [], cards: [], cardholders: [], upcomingInstallments: [] },
 }
 
 const completed: StatementImport = {
@@ -78,6 +78,7 @@ const completed: StatementImport = {
     cardAccount: { id: "acc_1", issuer: "Galicia", alias: null, displayName: "Visa Galicia" },
     closingDate: "2026-11-28",
     dueDate: "2026-12-10",
+    currencies: ["ARS", "USD"],
   },
   summary: { expenseCount: 1, pendingReviewCount: 0, totals: { ARS: "38000.00", USD: "0.00" }, refunds: [] },
 }
@@ -238,7 +239,7 @@ describe("ExpensesManager", () => {
         "GET /api/expenses": [jsonResponse(200, expenses)],
         [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
         "POST /api/statement-imports": [
-          jsonResponse(400, { message: '"resumen.pdf" pesa más de 10 MB.', statusCode: 400 }),
+          jsonResponse(400, { message: '«resumen.pdf» pesa más de 20 MB.', statusCode: 400 }),
         ],
       })
 
@@ -247,7 +248,7 @@ describe("ExpensesManager", () => {
 
       pickFile(statementPdf())
 
-      expect(await screen.findByRole("alert")).toHaveTextContent('"resumen.pdf" pesa más de 10 MB.')
+      expect(await screen.findByRole("alert")).toHaveTextContent('«resumen.pdf» pesa más de 20 MB.')
     })
 
     it("refuses a file that is neither a PDF nor an image without uploading it", async () => {
@@ -261,7 +262,7 @@ describe("ExpensesManager", () => {
 
       pickFile(new File(["hola"], "notas.txt", { type: "text/plain" }))
 
-      expect(await screen.findByRole("alert")).toHaveTextContent('"notas.txt" no es un PDF ni una imagen. Subí el resumen en PDF o capturas.')
+      expect(await screen.findByRole("alert")).toHaveTextContent('«notas.txt» no es un PDF ni una imagen. Subí el resumen en PDF o capturas.')
       expect(callsTo("/api/statement-imports")).toHaveLength(0)
     })
 

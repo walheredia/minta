@@ -1,21 +1,24 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { ArrowLeft, ChevronDown, CircleAlert, CircleCheck, Info, TriangleAlert, Undo2 } from "lucide-react"
 import { cn } from "cn"
 import { CategoryCombobox } from "@/components/category-combobox"
+import { LoadError, loadJson, type LoadFailure } from "@/components/load-error"
+import { StatTile } from "@/components/stat-tile"
 import { Button, buttonVariants } from "@/components/ui/button"
-import { Card } from "@/components/ui/card"
+import { Card, cardSurface } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { UndoImportDialog } from "@/components/undo-import-dialog"
 import { apiFetch } from "@/lib/api-client"
+import { canRetry, canUndo } from "@/lib/import-status"
 import { formatAmount, toCategoryRef, type CategoryChoice, type Currency } from "@/lib/expenses"
 import {
-  canBeUndone,
+  cardName,
   dayAndMonth,
   type DuplicateDecision,
   type PossibleDuplicate,
@@ -24,13 +27,15 @@ import {
   type ReviewGroup,
   type ReviewGroupDecision,
   type StatementImport,
+  upcomingPlans,
 } from "@/lib/statement-imports"
-import { requestUndoImport } from "@/lib/use-statement-imports"
+import { STATEMENT_FILE_ACCEPT } from "@/lib/statement-files"
+import { requestUndoImport, uploadStatementFiles } from "@/lib/use-statement-imports"
 
 const GASTOS_PATH = "/gastos"
 const CURRENCIES: Currency[] = ["ARS", "USD"]
 
-const LOAD_FAILED_MESSAGE = "No pudimos cargar la importación."
+const LOAD_FAILED_TITLE = "No pudimos cargar la importación."
 const SAVE_FAILED_MESSAGE = "No pudimos guardar la revisión. Probá otra vez."
 const MISSING_GROUP_CATEGORY_MESSAGE = "Elegí un tipo de gasto para cada comercio."
 const NOTHING_DECIDED_MESSAGE = "Elegí qué hacer con al menos un posible duplicado."
@@ -55,7 +60,7 @@ interface GroupDecision {
 
 type Load =
   | { state: "loading" }
-  | { state: "error" }
+  | { state: "error"; failure: LoadFailure }
   | { state: "ready"; statementImport: StatementImport }
 
 /** Merchant keys can be null; React keys and maps need a string. */
@@ -124,25 +129,6 @@ function BackLink() {
   )
 }
 
-function TotalTile({ currency, total }: { currency: Currency; total: string }) {
-  return (
-    <Card className="gap-2 px-5 py-4 shadow-xs dark:shadow-none">
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
-          {currency === "ARS" ? "En pesos" : "En dólares"}
-        </span>
-        <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">{currency}</span>
-      </div>
-      <span
-        data-testid={`import-total-${currency}`}
-        className="text-2xl font-semibold tracking-tight text-foreground tabular-nums sm:text-3xl"
-      >
-        {formatAmount(total, currency)}
-      </span>
-    </Card>
-  )
-}
-
 function ReviewHeader({ statementImport }: { statementImport: StatementImport }) {
   const { statement, summary } = statementImport
   if (!statement || !summary) return null
@@ -159,22 +145,25 @@ function ReviewHeader({ statementImport }: { statementImport: StatementImport })
         </p>
       </div>
       <div className="grid grid-cols-2 gap-3 sm:gap-4">
-        {CURRENCIES.map((currency) => (
-          <TotalTile key={currency} currency={currency} total={summary.totals[currency]} />
+        {/* A peso-only Statement gets no "US$ 0,00" tile. */}
+        {CURRENCIES.filter((currency) => statement.currencies.includes(currency)).map((currency) => (
+          <StatTile
+            key={currency}
+            label={currency === "ARS" ? "En pesos" : "En dólares"}
+            currency={currency}
+            amount={summary.totals[currency]}
+            figureTestId={`import-total-${currency}`}
+          />
         ))}
       </div>
     </header>
   )
 }
 
-function cardName(card: StatementImport["created"]["cards"][number]): string {
-  return card.lastFour ? `${card.label} ••${card.lastFour}` : card.label
-}
-
 /**
- * "Nuevo en esta importación": what the import added besides Expenses, and
- * the refunds it listed without recording them. Ticket 05 adds the Upcoming
- * Installments created here.
+ * "Nuevo en esta importación": what the import added besides Expenses (Card
+ * Accounts, Cards, Cardholders, Upcoming Installments), and the refunds it
+ * listed without recording them.
  */
 function ImportNews({ statementImport }: { statementImport: StatementImport }) {
   const { created, summary } = statementImport
@@ -186,6 +175,11 @@ function ImportNews({ statementImport }: { statementImport: StatementImport }) {
       value: `${cardName(card)} · ${card.cardholderName}`,
     })),
     ...created.cardholders.map((cardholder) => ({ key: `holder:${cardholder.id}`, label: "Titular", value: cardholder.name })),
+    ...upcomingPlans(created.upcomingInstallments).map((plan) => ({
+      key: `upcoming:${plan.key}`,
+      label: "Cuotas pendientes",
+      value: plan.label,
+    })),
   ]
   const refunds = summary?.refunds ?? []
   if (items.length === 0 && refunds.length === 0) return null
@@ -195,7 +189,7 @@ function ImportNews({ statementImport }: { statementImport: StatementImport }) {
       <h2 id="import-news-title" className="text-base font-semibold text-foreground">
         Nuevo en esta importación
       </h2>
-      <Card className="gap-0 py-0 shadow-xs dark:shadow-none">
+      <Card className="gap-0 py-0">
         <ul className="divide-y">
           {items.map((item) => (
             <li key={item.key} className="flex items-baseline justify-between gap-4 px-5 py-3 text-sm">
@@ -302,7 +296,8 @@ function ReviewGroupRow({ group, decision, invalid, onChange }: ReviewGroupRowPr
             <Button
               type="button"
               variant="ghost"
-              className="-ml-2.5 h-10 self-start text-muted-foreground pointer-fine:h-8"
+              size="compact"
+              className="-ml-2.5 self-start text-muted-foreground"
               aria-expanded={expanded}
               onClick={() => setExpanded((open) => !open)}
             >
@@ -388,11 +383,13 @@ function DuplicateSide({ label, expense, removed = false }: DuplicateSideProps) 
 
 interface DuplicateRowProps {
   pair: PossibleDuplicate
+  viewerId: string
   keep: Keep | undefined
   onChange: (keep: Keep) => void
 }
 
-function DuplicateRow({ pair, keep, onChange }: DuplicateRowProps) {
+function DuplicateRow({ pair, viewerId, keep, onChange }: DuplicateRowProps) {
+  const recorder = pair.manual.recordedBy.id === viewerId ? "vos" : pair.manual.recordedBy.name
   const titleId = `duplicate-${pair.imported.id}-${pair.manual.id}`
   const name = pair.imported.detail ?? pair.imported.category.name
   const choices: { value: Keep; label: string }[] = [
@@ -408,7 +405,7 @@ function DuplicateRow({ pair, keep, onChange }: DuplicateRowProps) {
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
           <DuplicateSide label="Del resumen" expense={pair.imported} />
           <DuplicateSide
-            label={`Cargado a mano por ${pair.manual.recordedBy.name}`}
+            label={`Cargado a mano por ${recorder}`}
             expense={pair.manual}
             removed={keep === "IMPORTED"}
           />
@@ -443,6 +440,7 @@ function DuplicateRow({ pair, keep, onChange }: DuplicateRowProps) {
 
 interface DuplicatesSectionProps {
   duplicates: PossibleDuplicate[]
+  viewerId: string
   decisions: Record<string, Keep>
   onChange: (pair: PossibleDuplicate, keep: Keep) => void
 }
@@ -451,7 +449,7 @@ interface DuplicatesSectionProps {
  * "Posibles duplicados": imported Expenses that may repeat one entered by
  * hand, each beside its hand-entered twin. Undecided pairs stay for later.
  */
-function DuplicatesSection({ duplicates, decisions, onChange }: DuplicatesSectionProps) {
+function DuplicatesSection({ duplicates, viewerId, decisions, onChange }: DuplicatesSectionProps) {
   return (
     <section aria-labelledby="duplicates-title" className="flex flex-col gap-3">
       <div className="flex items-baseline justify-between gap-4">
@@ -462,12 +460,13 @@ function DuplicatesSection({ duplicates, decisions, onChange }: DuplicatesSectio
           {duplicates.length === 1 ? "1 gasto" : `${duplicates.length} gastos`}
         </span>
       </div>
-      <Card className="gap-0 py-0 shadow-xs dark:shadow-none">
+      <Card className="gap-0 py-0">
         <ul className="divide-y">
           {duplicates.map((pair) => (
             <DuplicateRow
               key={pairKey(pair)}
               pair={pair}
+              viewerId={viewerId}
               keep={decisions[pairKey(pair)]}
               onChange={(keep) => onChange(pair, keep)}
             />
@@ -490,7 +489,7 @@ function ReviewSkeleton() {
         <Skeleton className="h-24 rounded-xl" />
         <Skeleton className="h-24 rounded-xl" />
       </div>
-      <Card className="gap-0 py-0 shadow-xs dark:shadow-none">
+      <Card className="gap-0 py-0">
         {[0, 1, 2].map((row) => (
           <div key={row} className="flex flex-col gap-4 border-b px-5 py-4 last:border-b-0">
             <div className="flex justify-between">
@@ -510,7 +509,7 @@ function ReviewSkeleton() {
 
 function AllClassified() {
   return (
-    <Card className="items-center gap-3 px-6 py-12 text-center shadow-xs dark:shadow-none">
+    <Card className="items-center gap-3 px-6 py-12 text-center">
       <CircleCheck aria-hidden className="size-8 text-primary" strokeWidth={1.5} />
       <div role="status" className="flex flex-col gap-1">
         <p className="text-sm font-medium text-foreground">Todo clasificado</p>
@@ -533,7 +532,7 @@ function TotalsWarning({ statementImport }: { statementImport: StatementImport }
   return (
     <div
       role="status"
-      className="flex items-start gap-3 rounded-xl bg-card px-4 py-3 text-sm shadow-xs ring-1 ring-foreground/10 dark:shadow-none"
+      className={cn(cardSurface, "flex items-start gap-3 px-4 py-3 text-sm")}
     >
       <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
       <div className="flex flex-col gap-0.5 text-foreground">
@@ -547,7 +546,7 @@ function TotalsWarning({ statementImport }: { statementImport: StatementImport }
 
 function Undone() {
   return (
-    <Card className="items-center gap-3 px-6 py-12 text-center shadow-xs dark:shadow-none">
+    <Card className="items-center gap-3 px-6 py-12 text-center">
       <Undo2 aria-hidden className="size-8 text-muted-foreground" strokeWidth={1.5} />
       <div role="status" className="flex flex-col gap-1">
         <p className="text-sm font-medium text-foreground">Deshiciste esta importación</p>
@@ -562,18 +561,72 @@ function Undone() {
   )
 }
 
-function NotReadable({ statementImport }: { statementImport: StatementImport }) {
-  const message =
-    statementImport.status === "FAILED"
-      ? (statementImport.failureReason ?? "No pudimos importar este resumen.")
-      : "Todavía estamos leyendo este resumen. Volvé en un rato."
+function StillReading() {
   return (
-    <Card className="items-center gap-3 px-6 py-12 text-center shadow-xs dark:shadow-none">
+    <Card className="items-center gap-3 px-6 py-12 text-center">
       <Info aria-hidden className="size-8 text-muted-foreground" strokeWidth={1.5} />
       <p role="status" className="max-w-prose text-sm text-muted-foreground">
-        {message}
+        Todavía estamos leyendo este resumen. Volvé en un rato.
       </p>
       <Link href={GASTOS_PATH} className={cn(buttonVariants({ variant: "outline", size: "lg" }), "mt-1")}>
+        Volver a Gastos
+      </Link>
+    </Card>
+  )
+}
+
+/**
+ * A failed import (DESIGN.md, "States"): what happened, why, and the way out.
+ * The file is never kept (ADR 0008), so "Reintentar" opens the picker to
+ * upload it again and goes back to Gastos, where its status card shows.
+ */
+function ImportFailed({ statementImport }: { statementImport: StatementImport }) {
+  const router = useRouter()
+  const inputRef = useRef<HTMLInputElement>(null)
+  const [uploading, setUploading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function upload(files: File[]) {
+    if (files.length === 0) return
+    setUploading(true)
+    setError(null)
+    const failure = await uploadStatementFiles(files)
+    setUploading(false)
+    if (failure) setError(failure)
+    else router.push(GASTOS_PATH)
+  }
+
+  return (
+    <Card className="items-center gap-4 px-6 py-12 text-center">
+      <div role="alert" className="flex flex-col items-center gap-3">
+        <CircleAlert aria-hidden className="size-8 text-destructive" strokeWidth={1.5} />
+        <div className="flex max-w-full flex-col gap-1">
+          <p className="text-sm font-medium text-foreground">No pudimos importar el resumen</p>
+          <p className="truncate text-xs text-muted-foreground">{statementImport.fileName}</p>
+          <p className="mt-1 max-w-prose text-sm text-muted-foreground">
+            {statementImport.failureReason ?? "Probá subirlo otra vez."}
+          </p>
+        </div>
+        <Button type="button" size="lg" className="mt-1" disabled={uploading} onClick={() => inputRef.current?.click()}>
+          {uploading ? "Subiendo…" : "Reintentar"}
+        </Button>
+      </div>
+      <input
+        ref={inputRef}
+        type="file"
+        multiple
+        accept={STATEMENT_FILE_ACCEPT}
+        aria-label="Elegir resumen en PDF o capturas"
+        className="sr-only"
+        tabIndex={-1}
+        onChange={(event) => {
+          const files = Array.from(event.target.files ?? [])
+          event.target.value = ""
+          void upload(files)
+        }}
+      />
+      {error && <ErrorMessage message={error} className="text-left" />}
+      <Link href={GASTOS_PATH} className={buttonVariants({ variant: "ghost", size: "lg" })}>
         Volver a Gastos
       </Link>
     </Card>
@@ -587,7 +640,7 @@ function NotReadable({ statementImport }: { statementImport: StatementImport }) 
  * per-line overrides behind a disclosure, and its possible duplicates of
  * hand-entered Expenses. Every decision goes in one "Guardar revisión" batch.
  */
-export function StatementImportReview({ statementImportId }: { statementImportId: string }) {
+export function StatementImportReview({ statementImportId, viewerId }: { statementImportId: string; viewerId: string }) {
   const router = useRouter()
   const [load, setLoad] = useState<Load>({ state: "loading" })
   const [reloadKey, setReloadKey] = useState(0)
@@ -599,18 +652,9 @@ export function StatementImportReview({ statementImportId }: { statementImportId
   useEffect(() => {
     let cancelled = false
     async function fetchImport() {
-      try {
-        const response = await apiFetch(`/api/statement-imports/${statementImportId}`)
-        if (cancelled) return
-        if (!response.ok) {
-          setLoad({ state: "error" })
-          return
-        }
-        const statementImport = (await response.json()) as StatementImport
-        if (!cancelled) setLoad({ state: "ready", statementImport })
-      } catch {
-        if (!cancelled) setLoad({ state: "error" })
-      }
+      const loaded = await loadJson<StatementImport>(() => apiFetch(`/api/statement-imports/${statementImportId}`))
+      if (cancelled) return
+      setLoad("failure" in loaded ? { state: "error", failure: loaded.failure } : { state: "ready", statementImport: loaded.data })
     }
     void fetchImport()
     return () => {
@@ -630,23 +674,14 @@ export function StatementImportReview({ statementImportId }: { statementImportId
     return (
       <ReviewPage>
         <BackLink />
-        <div role="alert" className="flex flex-col items-start gap-3 rounded-lg bg-destructive/10 px-4 py-3 text-sm text-destructive sm:flex-row sm:items-center sm:justify-between">
-          <span className="flex items-start gap-2">
-            <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-            <span>{LOAD_FAILED_MESSAGE} Revisá tu conexión y probá otra vez.</span>
-          </span>
-          <Button
-            type="button"
-            variant="outline"
-            className="h-10 text-foreground pointer-fine:h-8"
-            onClick={() => {
-              setLoad({ state: "loading" })
-              setReloadKey((key) => key + 1)
-            }}
-          >
-            Reintentar
-          </Button>
-        </div>
+        <LoadError
+          title={LOAD_FAILED_TITLE}
+          failure={load.failure}
+          onRetry={() => {
+            setLoad({ state: "loading" })
+            setReloadKey((key) => key + 1)
+          }}
+        />
       </ReviewPage>
     )
   }
@@ -670,7 +705,7 @@ export function StatementImportReview({ statementImportId }: { statementImportId
     return (
       <ReviewPage>
         <BackLink />
-        <NotReadable statementImport={statementImport} />
+        {canRetry(statementImport) ? <ImportFailed statementImport={statementImport} /> : <StillReading />}
       </ReviewPage>
     )
   }
@@ -736,7 +771,7 @@ export function StatementImportReview({ statementImportId }: { statementImportId
               {groups.length === 1 ? "1 comercio" : `${groups.length} comercios`}
             </span>
           </div>
-          <Card className="gap-0 py-0 shadow-xs dark:shadow-none">
+          <Card className="gap-0 py-0">
             <ul className="divide-y">
               {groups.map((group) => (
                 <ReviewGroupRow
@@ -758,6 +793,7 @@ export function StatementImportReview({ statementImportId }: { statementImportId
       {duplicates.length > 0 && (
         <DuplicatesSection
           duplicates={duplicates}
+          viewerId={viewerId}
           decisions={duplicateDecisions}
           onChange={(pair, keep) => {
             setDuplicateDecisions((previous) => ({ ...previous, [pairKey(pair)]: keep }))
@@ -782,7 +818,7 @@ export function StatementImportReview({ statementImportId }: { statementImportId
         </div>
       )}
 
-      {canBeUndone(statementImport) && (
+      {canUndo(statementImport) && (
         <div className={cn("flex border-t pt-4", !somethingToReview && "mt-auto")}>
           <UndoImportDialog
             label="Deshacer importación"

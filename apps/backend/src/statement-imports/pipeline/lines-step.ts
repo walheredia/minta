@@ -5,11 +5,18 @@ import type { ExtractedLine, ExtractedLineKind } from '../extractor/statement-ex
 import type { CatalogCategory } from '../extractor/statement-extractor.js';
 import { merchantKeyOf } from '../merchant-key.js';
 import { merchantRulesFor } from '../review/merchant-rules.js';
-import type { CardDirectory } from './cards-step.js';
-import type { Extracted, ImportContext } from './import-context.js';
+import type { CardsStep } from './import-context.js';
 
 type Currency = 'ARS' | 'USD';
 export type CurrencyTotals = Record<Currency, Prisma.Decimal>;
+
+/** What the lines add up to, per Currency, for the totals check. */
+export interface LineTotals {
+  /** This period's charges: charge kinds minus refunds. */
+  charges: CurrencyTotals;
+  /** ADJUSTMENT lines: they move the balance without being charges. */
+  adjustments: CurrencyTotals;
+}
 
 /** Line kinds recorded as Expenses: everything that is spending. */
 const EXPENSE_KINDS: ReadonlySet<ExtractedLineKind> = new Set(['PURCHASE', 'INSTALLMENT', 'TAX', 'INTEREST', 'FEE']);
@@ -101,15 +108,11 @@ function classify(
  * Pipeline step 8: store every Statement Line and record the ones that are
  * spending as Expenses of the Household, each with its Cardholder, Merchant,
  * Detail and category. Payments and adjustments are ignored and refunds only
- * reported. Returns the period's extracted charges per Currency.
+ * reported. Returns the period's extracted charges and adjustments per Currency.
  */
-export async function recordLines(
-  tx: Prisma.TransactionClient,
-  context: ImportContext,
-  { extraction, catalog }: Extracted,
-  cards: CardDirectory,
-): Promise<CurrencyTotals> {
+export async function recordLines({ tx, context, extraction, catalog, cards }: CardsStep): Promise<LineTotals> {
   const charges: CurrencyTotals = { ARS: new Prisma.Decimal(0), USD: new Prisma.Decimal(0) };
+  const adjustments: CurrencyTotals = { ARS: new Prisma.Decimal(0), USD: new Prisma.Decimal(0) };
   const { closingDate } = extraction.statement;
   const rules = await merchantRulesFor(
     tx,
@@ -125,6 +128,7 @@ export async function recordLines(
 
     if (CHARGE_KINDS.has(line.kind)) charges[line.currency] = charges[line.currency].plus(amount);
     if (line.kind === 'REFUND') charges[line.currency] = charges[line.currency].minus(amount);
+    if (line.kind === 'ADJUSTMENT') adjustments[line.currency] = adjustments[line.currency].plus(amount);
 
     let expenseId: string | null = null;
     if (EXPENSE_KINDS.has(line.kind)) {
@@ -168,5 +172,5 @@ export async function recordLines(
     });
   }
 
-  return charges;
+  return { charges, adjustments };
 }

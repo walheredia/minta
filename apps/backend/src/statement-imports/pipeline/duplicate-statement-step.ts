@@ -1,6 +1,5 @@
-import type { Prisma } from '../../generated/prisma/client.js';
 import { alreadyImportedMessage, liveImport } from '../earlier-import.js';
-import type { ImportContext, ReadStatement } from './import-context.js';
+import type { CardsStep } from './import-context.js';
 import { ImportFailure } from './import-failure.js';
 
 /**
@@ -11,12 +10,8 @@ import { ImportFailure } from './import-failure.js';
  * same Statement running in parallel can't both pass. The failure rolls the
  * transaction back and spends quota: the Statement was read.
  */
-export async function refuseDuplicateStatement(
-  tx: Prisma.TransactionClient,
-  context: ImportContext,
-  extraction: ReadStatement,
-  cardAccountId: string,
-): Promise<void> {
+export async function refuseDuplicateStatement({ tx, context, extraction, cards }: CardsStep): Promise<void> {
+  const { cardAccountId } = cards;
   await tx.$queryRaw`SELECT id FROM CardAccount WHERE id = ${cardAccountId} FOR UPDATE`;
 
   const earlier = await tx.statementImport.findFirst({

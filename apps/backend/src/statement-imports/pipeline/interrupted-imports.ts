@@ -1,6 +1,6 @@
 import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service.js';
-import { FAILURE_REASONS } from './import-failure.js';
+import { FAILURE_REASONS, ImportFailure, failImports } from './import-failure.js';
 
 /**
  * Imports run inside the backend process (ADR 0001) and their files live only
@@ -16,14 +16,8 @@ export class InterruptedImports implements OnApplicationBootstrap {
   constructor(private readonly prisma: PrismaService) {}
 
   async onApplicationBootstrap(): Promise<void> {
-    const { count } = await this.prisma.statementImport.updateMany({
-      where: { status: { in: ['PROCESSING', 'NEEDS_PASSWORD'] } },
-      data: {
-        status: 'FAILED',
-        failureReason: FAILURE_REASONS.interrupted,
-        failureCountsAgainstQuota: false,
-        finishedAt: new Date(),
-      },
+    const count = await failImports(this.prisma, new ImportFailure(FAILURE_REASONS.interrupted, false), {
+      from: ['PROCESSING', 'NEEDS_PASSWORD'],
     });
     if (count > 0) this.logger.warn(`Marked ${count} interrupted Statement Import(s) as failed`);
   }
