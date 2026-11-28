@@ -187,7 +187,7 @@ Governing decisions: ADR 0002 (real Currency, no conversion), ADR 0004 (System a
 - **Read:**
   - `GET /api/statement-imports?active=true` returns the imports to show as status cards: not yet COMPLETED, or completed in the last 24h.
   - `GET /api/statement-imports/:id` returns the status and, when extracted, the result:
-    - counts and totals per Currency;
+    - counts and totals per Currency, and the Currencies the Statement deals in (those it declares figures for or has lines in), so a peso-only Statement shows no dollar tile;
     - new Card Accounts, Cards and Cardholders;
     - refunds;
     - Upcoming Installments created;
