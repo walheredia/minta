@@ -23,6 +23,8 @@ export interface StatementImport {
     cardAccount: { id: string; issuer: string; alias: string | null; displayName: string }
     closingDate: string
     dueDate: string
+    /** The Currencies the Statement prints figures for, or its lines were in. */
+    currencies: Currency[]
   } | null
   summary: {
     expenseCount: number
@@ -148,13 +150,15 @@ function expensesLabel(count: number): string {
   return count === 1 ? "1 gasto" : `${count} gastos`
 }
 
-/** "Visa Galicia · cierre 28/11 · 23 gastos", once the Statement was read. */
+/**
+ * "Visa Galicia · cierre 28/11 · 23 gastos", once the Statement was read.
+ * Short enough for one line at 390px: how many are left to review goes in
+ * the details.
+ */
 export function importHeadline(statementImport: StatementImport): string | null {
   const { statement, summary } = statementImport
   if (!statement || !summary) return null
-  const pending =
-    summary.pendingReviewCount > 0 ? `, ${summary.pendingReviewCount} por revisar` : ""
-  return `${statement.cardAccount.displayName} · cierre ${dayAndMonth(statement.closingDate)} · ${expensesLabel(summary.expenseCount)}${pending}`
+  return `${statement.cardAccount.displayName} · cierre ${dayAndMonth(statement.closingDate)} · ${expensesLabel(summary.expenseCount)}`
 }
 
 /** "Visa Gold ••1234", or just the label when no last four is known. */

@@ -78,6 +78,7 @@ const completed: StatementImport = {
     cardAccount: { id: "acc_1", issuer: "Galicia", alias: null, displayName: "Visa Galicia" },
     closingDate: "2026-11-28",
     dueDate: "2026-12-10",
+    currencies: ["ARS", "USD"],
   },
   summary: { expenseCount: 1, pendingReviewCount: 0, totals: { ARS: "38000.00", USD: "0.00" }, refunds: [] },
 }

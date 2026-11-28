@@ -69,6 +69,46 @@ export async function requestUndoImport(id: string): Promise<string | null> {
   }
 }
 
+interface SentFiles {
+  /** Why nothing was imported, in words the User can act on; null when it started. */
+  error: string | null
+  /** The quota a 429 answered with. */
+  quota?: ImportQuota
+  /** Refused because both monthly quotas are spent. */
+  atLimit?: boolean
+}
+
+/** Checks picked Statement files, converts HEIC photos and uploads them. */
+async function sendStatementFiles(picked: File[]): Promise<SentFiles> {
+  try {
+    const prepared = await prepareStatementFiles(picked)
+    if (prepared.error !== undefined) return { error: prepared.error }
+    const form = new FormData()
+    prepared.files.forEach((file) => form.append("files", file))
+    const response = await apiFetch("/api/statement-imports", { method: "POST", body: form })
+    if (response.status === 429) {
+      const body = (await response.json().catch(() => ({}))) as { message?: unknown; quota?: ImportQuota }
+      return {
+        error: typeof body.message === "string" ? body.message : UPLOAD_FAILED_MESSAGE,
+        quota: body.quota,
+        atLimit: body.quota !== undefined && quotaNotice(body.quota)?.exhausted === true,
+      }
+    }
+    if (!response.ok) return { error: await errorMessageOf(response) }
+    return { error: null }
+  } catch {
+    return { error: OFFLINE_MESSAGE }
+  }
+}
+
+/**
+ * Uploads Statement files from a screen without status cards (the review of
+ * a failed import). Resolves to the error to show, or null once it started.
+ */
+export async function uploadStatementFiles(picked: File[]): Promise<string | null> {
+  return (await sendStatementFiles(picked)).error
+}
+
 interface UseStatementImportsOptions {
   /** Called when an import finishes recording Expenses, to reload them. */
   onImported: () => void
@@ -159,32 +199,16 @@ export function useStatementImports({
     setUploading(true)
     setUploadError(null)
     try {
-      const prepared = await prepareStatementFiles(picked)
-      if (prepared.error !== undefined) {
-        setUploadError(prepared.error)
-        return
-      }
-      const form = new FormData()
-      prepared.files.forEach((file) => form.append("files", file))
-      const response = await apiFetch("/api/statement-imports", { method: "POST", body: form })
-      if (response.status === 429) {
-        const body = (await response.json().catch(() => ({}))) as { message?: unknown; quota?: ImportQuota }
-        if (body.quota) setQuota(body.quota)
+      const result = await sendStatementFiles(picked)
+      if (result.quota) setQuota(result.quota)
+      if (result.error !== null) {
         // At the limit the quota line already says it; say it twice only when
         // the upload was refused for asking more than what's left.
-        if (!body.quota || !quotaNotice(body.quota)?.exhausted) {
-          setUploadError(typeof body.message === "string" ? body.message : UPLOAD_FAILED_MESSAGE)
-        }
-        return
-      }
-      if (!response.ok) {
-        setUploadError(await errorMessageOf(response))
+        if (!result.atLimit) setUploadError(result.error)
         return
       }
       markNoteSeen()
       await refresh()
-    } catch {
-      setUploadError(OFFLINE_MESSAGE)
     } finally {
       setUploading(false)
       void refreshQuota()

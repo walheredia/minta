@@ -82,6 +82,21 @@ describe("ExpenseList", () => {
     expect(within(row).getByText("Compra del mes")).toBeInTheDocument()
   })
 
+  it("dates this year's Expenses by day and month, and older ones with their year", () => {
+    const lastYear: Expense = {
+      ...expenses[0],
+      id: "old",
+      category: systemCategory("cat_old", "Regalos"),
+      occurredAt: "2025-12-24T00:00:00.000Z",
+    }
+    render(<ExpenseList expenses={[expenses[0], lastYear]} referenceDate={REFERENCE_DATE} {...noopHandlers()} />)
+
+    const thisYearRow = screen.getByText("Supermercado").closest("li")!
+    expect(within(thisYearRow).getByText("20 ene")).toBeInTheDocument()
+    const lastYearRow = screen.getByText("Regalos").closest("li")!
+    expect(within(lastYearRow).getByText("24 dic 2025")).toBeInTheDocument()
+  })
+
   it("shows the ARS and USD totals separately, never combined or converted", () => {
     render(<ExpenseList expenses={expenses} referenceDate={REFERENCE_DATE} {...noopHandlers()} />)
 
@@ -146,8 +161,9 @@ describe("ExpenseList", () => {
     render(<ExpenseList expenses={[anaCard, ...expenses]} {...noopHandlers()} />)
 
     const row = screen.getByText("Calzado").closest("li")!
-    expect(within(row).getByText("Ana Perez")).toBeInTheDocument()
-    expect(within(row).getByText(/lo gastó/i)).toBeInTheDocument()
+    // The chip shows the first name, so the Merchant beside it stays readable at 390px.
+    expect(within(row).getByText("Ana")).toBeInTheDocument()
+    expect(within(row).getByText("Lo gastó Ana Perez")).toBeInTheDocument()
     expect(within(row).queryByText(/lo cargó/i)).not.toBeInTheDocument()
   })
 

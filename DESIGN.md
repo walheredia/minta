@@ -137,13 +137,14 @@ Rules:
 - Amounts always formatted with `formatAmount` (es-AR separators) and `tabular-nums`, right-aligned in lists/tables.
 - Currency is shown as a small muted badge (`ARS`, `USD`) next to the figure when both currencies can appear.
 - **ARS and USD are never summed or converted into one figure** (ADR 0002). Totals appear as separate stat tiles side by side.
-- Stat tile: overline label, hero figure, optional delta/meta line. No icons-in-colored-circles filler.
+- Stat tile: overline label, hero figure, optional delta/meta line. No icons-in-colored-circles filler. Always the `StatTile` component (overline + Currency badge, hero figure, meta), on every screen, in a `grid-cols-2` row that spans the content width. A Currency the data doesn't deal in (a peso-only Statement) gets no tile, never a "US$ 0,00" one.
 
 ### Lists of records (gastos)
 
 - Rows, not stacked cards: one surface containing the list, rows separated by hairlines, `py-3`, hover `bg-muted/50`.
 - Primary text (description) left, meta (date, currency) muted beneath it, amount right.
 - Below `sm` a row becomes two lines: description + amount on top, date + actions underneath, so descriptions don't collapse to a few characters.
+- The meta line reads: person chip (first name only, full name for screen readers and as `title`), Detail (truncates, no minimum width), date. Dates in the current year drop the year ("28 nov"); older ones keep it ("24 dic 2025").
 - Row actions (editar, eliminar) are icon buttons or a `…` menu, visible on hover/focus on fine pointers (`pointer-fine:`) and always visible on touch, with 40px touch targets.
 - Edit happens inline in the row, with the same fields in the same order as the add form; from `sm` they sit on one line when they fit and wrap onto a second line otherwise. The add form lives beside the list on desktop (sticky right column) and above it on mobile.
 - Destructive actions confirm inline or in a dialog; the confirm button uses `variant="destructive"`.
@@ -183,8 +184,9 @@ Used for work that runs in the background while the User keeps using the screen 
   - *Failed*: `CircleAlert` in `text-destructive`, "No pudimos importar el resumen", then the file name, the reason in plain words, and the way out ("Reintentar"). Dismissable. `role="alert"`.
   - *Done, needs a look*: like *Done*, but `TriangleAlert` in `text-warning` and, in `text-foreground` under the details, what's off and by how much ("Lo que leímos no suma lo mismo que el resumen." / "Faltan $ 1.000,00 y US$ 0,01."). `role="status"`.
   - *Undo*: a finished job that changed data offers "Deshacer" as a ghost text action in `text-destructive` under the details. It opens an alert dialog that says what goes and what stays, with "Cancelar" and a `variant="destructive"` "Sí, deshacer". While it runs, the button reads "Deshaciendo…". A failure shows inline in the dialog (`role="alert"`) and keeps it open.
+  - *Several finished*: two or more finished jobs (done or failed) fold into one compact row ("3 importaciones listas", or "3 importaciones terminadas · 1 falló" with `CircleAlert` in `text-destructive`) with a "Ver"/"Ocultar" disclosure (`aria-expanded`) that unfolds their cards. Running and waiting jobs always stay as cards. A single finished job stays a card.
   - Lists in the details don't repeat themselves: summarize ("Visa BBVA (2 tarjetas)") instead of listing labels that read the same.
-- **Usage limits**: a limit on starting jobs shows as one muted `text-xs` line under the control that starts them, only when it matters (2 or fewer left: "Te quedan 2 importaciones de PDF este mes"). At the limit the line says when it renews ("Llegaste al límite de este mes. Se renueva el 1/12.") and the control is disabled; the same words are never repeated in an error block.
+- **Usage limits**: a limit on starting jobs shows as one muted `text-xs` line under the control that starts them, only when it matters (2 or fewer left: "Te quedan 2 importaciones de PDF este mes"). At the limit the line says when it renews ("Llegaste al límite de este mes. Se renueva el 1/12.") and the control is disabled; the same words are never repeated in an error block. A page drop zone at the limit shows those words on its overlay instead of inviting the drop (`Ban` icon, muted dashed border) and swallows the drop.
 - **Updates**: the client polls while a job runs (about every 3 s) and stops when none does. When a job finishes and changed data, the affected view reloads in place, without skeletons.
 - **Entering**: `animate-in fade-in slide-in-from-bottom-2`, 200ms.
 
@@ -202,7 +204,7 @@ Used where a screen takes files (e.g. Statements on Gastos). The whole page is t
 
 - **Loading**: skeletons that match the final layout. No bare spinners for page-level loads.
 - **Empty**: icon + one-line explanation + the primary action to fix it ("Cargá tu primer gasto").
-- **Error**: inline message with icon, what happened, and a retry when possible.
+- **Error**: inline message with icon, what happened, and a retry when possible. Page loads use `LoadError`: "No pudimos cargar …" and then why, told apart: no answer is the User's connection ("Revisá tu conexión y probá otra vez."), a failed answer is ours ("Algo falló de nuestro lado. Probá otra vez."). A job that failed gets its own screen state: `CircleAlert` in `text-destructive`, what happened, the reason, and "Reintentar".
 - **Success**: brief inline confirmation; avoid toasts for things that are already visible on screen.
 
 ## Anti-patterns (reject in review)

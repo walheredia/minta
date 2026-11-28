@@ -131,6 +131,7 @@ describe('StatementImportsController (e2e)', () => {
       const agent = await registerAndLogin(email);
       const result = await importStatement(agent, 'visa-galicia-2026-11');
 
+      expect(result.statement.currencies).toEqual(['ARS', 'USD']);
       const expenses = await expensesOf(agent);
       const byDetail = new Map(expenses.map((expense) => [expense.detail, expense]));
 
@@ -254,6 +255,9 @@ describe('StatementImportsController (e2e)', () => {
       const agent = await registerAndLogin('statement-imports-e2e-maria@example.com');
 
       const result = await importStatement(agent, 'bbva-two-cardholders-2026-10');
+
+      // The Statement prints no dollar figures at all.
+      expect(result.statement.currencies).toEqual(['ARS']);
 
       expect(result.created.cardholders.map((holder: { name: string }) => holder.name)).toEqual([
         'Maria Lopez',
