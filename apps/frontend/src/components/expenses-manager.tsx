@@ -174,7 +174,7 @@ export function ExpensesManager({ viewerId, importPollIntervalMs }: ExpensesMana
         />
 
         <aside className="lg:sticky lg:top-20 lg:col-start-2 lg:row-span-2 lg:row-start-1">
-          <Card className="shadow-xs dark:shadow-none">
+          <Card>
             <CardHeader>
               <CardTitle className="font-semibold">Nuevo gasto</CardTitle>
             </CardHeader>

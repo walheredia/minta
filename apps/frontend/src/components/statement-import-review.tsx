@@ -7,15 +7,15 @@ import { ArrowLeft, ChevronDown, CircleAlert, CircleCheck, Info, TriangleAlert, 
 import { cn } from "cn"
 import { CategoryCombobox } from "@/components/category-combobox"
 import { Button, buttonVariants } from "@/components/ui/button"
-import { Card } from "@/components/ui/card"
+import { Card, cardSurface } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { UndoImportDialog } from "@/components/undo-import-dialog"
 import { apiFetch } from "@/lib/api-client"
+import { canUndo } from "@/lib/import-status"
 import { formatAmount, toCategoryRef, type CategoryChoice, type Currency } from "@/lib/expenses"
 import {
-  canBeUndone,
   cardName,
   dayAndMonth,
   type DuplicateDecision,
@@ -128,7 +128,7 @@ function BackLink() {
 
 function TotalTile({ currency, total }: { currency: Currency; total: string }) {
   return (
-    <Card className="gap-2 px-5 py-4 shadow-xs dark:shadow-none">
+    <Card className="gap-2 px-5 py-4">
       <div className="flex items-center justify-between">
         <span className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
           {currency === "ARS" ? "En pesos" : "En dólares"}
@@ -198,7 +198,7 @@ function ImportNews({ statementImport }: { statementImport: StatementImport }) {
       <h2 id="import-news-title" className="text-base font-semibold text-foreground">
         Nuevo en esta importación
       </h2>
-      <Card className="gap-0 py-0 shadow-xs dark:shadow-none">
+      <Card className="gap-0 py-0">
         <ul className="divide-y">
           {items.map((item) => (
             <li key={item.key} className="flex items-baseline justify-between gap-4 px-5 py-3 text-sm">
@@ -305,7 +305,8 @@ function ReviewGroupRow({ group, decision, invalid, onChange }: ReviewGroupRowPr
             <Button
               type="button"
               variant="ghost"
-              className="-ml-2.5 h-10 self-start text-muted-foreground pointer-fine:h-8"
+              size="compact"
+              className="-ml-2.5 self-start text-muted-foreground"
               aria-expanded={expanded}
               onClick={() => setExpanded((open) => !open)}
             >
@@ -465,7 +466,7 @@ function DuplicatesSection({ duplicates, decisions, onChange }: DuplicatesSectio
           {duplicates.length === 1 ? "1 gasto" : `${duplicates.length} gastos`}
         </span>
       </div>
-      <Card className="gap-0 py-0 shadow-xs dark:shadow-none">
+      <Card className="gap-0 py-0">
         <ul className="divide-y">
           {duplicates.map((pair) => (
             <DuplicateRow
@@ -493,7 +494,7 @@ function ReviewSkeleton() {
         <Skeleton className="h-24 rounded-xl" />
         <Skeleton className="h-24 rounded-xl" />
       </div>
-      <Card className="gap-0 py-0 shadow-xs dark:shadow-none">
+      <Card className="gap-0 py-0">
         {[0, 1, 2].map((row) => (
           <div key={row} className="flex flex-col gap-4 border-b px-5 py-4 last:border-b-0">
             <div className="flex justify-between">
@@ -513,7 +514,7 @@ function ReviewSkeleton() {
 
 function AllClassified() {
   return (
-    <Card className="items-center gap-3 px-6 py-12 text-center shadow-xs dark:shadow-none">
+    <Card className="items-center gap-3 px-6 py-12 text-center">
       <CircleCheck aria-hidden className="size-8 text-primary" strokeWidth={1.5} />
       <div role="status" className="flex flex-col gap-1">
         <p className="text-sm font-medium text-foreground">Todo clasificado</p>
@@ -536,7 +537,7 @@ function TotalsWarning({ statementImport }: { statementImport: StatementImport }
   return (
     <div
       role="status"
-      className="flex items-start gap-3 rounded-xl bg-card px-4 py-3 text-sm shadow-xs ring-1 ring-foreground/10 dark:shadow-none"
+      className={cn(cardSurface, "flex items-start gap-3 px-4 py-3 text-sm")}
     >
       <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
       <div className="flex flex-col gap-0.5 text-foreground">
@@ -550,7 +551,7 @@ function TotalsWarning({ statementImport }: { statementImport: StatementImport }
 
 function Undone() {
   return (
-    <Card className="items-center gap-3 px-6 py-12 text-center shadow-xs dark:shadow-none">
+    <Card className="items-center gap-3 px-6 py-12 text-center">
       <Undo2 aria-hidden className="size-8 text-muted-foreground" strokeWidth={1.5} />
       <div role="status" className="flex flex-col gap-1">
         <p className="text-sm font-medium text-foreground">Deshiciste esta importación</p>
@@ -571,7 +572,7 @@ function NotReadable({ statementImport }: { statementImport: StatementImport }) 
       ? (statementImport.failureReason ?? "No pudimos importar este resumen.")
       : "Todavía estamos leyendo este resumen. Volvé en un rato."
   return (
-    <Card className="items-center gap-3 px-6 py-12 text-center shadow-xs dark:shadow-none">
+    <Card className="items-center gap-3 px-6 py-12 text-center">
       <Info aria-hidden className="size-8 text-muted-foreground" strokeWidth={1.5} />
       <p role="status" className="max-w-prose text-sm text-muted-foreground">
         {message}
@@ -641,7 +642,8 @@ export function StatementImportReview({ statementImportId }: { statementImportId
           <Button
             type="button"
             variant="outline"
-            className="h-10 text-foreground pointer-fine:h-8"
+            size="compact"
+            className="text-foreground"
             onClick={() => {
               setLoad({ state: "loading" })
               setReloadKey((key) => key + 1)
@@ -739,7 +741,7 @@ export function StatementImportReview({ statementImportId }: { statementImportId
               {groups.length === 1 ? "1 comercio" : `${groups.length} comercios`}
             </span>
           </div>
-          <Card className="gap-0 py-0 shadow-xs dark:shadow-none">
+          <Card className="gap-0 py-0">
             <ul className="divide-y">
               {groups.map((group) => (
                 <ReviewGroupRow
@@ -785,7 +787,7 @@ export function StatementImportReview({ statementImportId }: { statementImportId
         </div>
       )}
 
-      {canBeUndone(statementImport) && (
+      {canUndo(statementImport) && (
         <div className={cn("flex border-t pt-4", !somethingToReview && "mt-auto")}>
           <UndoImportDialog
             label="Deshacer importación"

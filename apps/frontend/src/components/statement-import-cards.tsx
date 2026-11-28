@@ -4,11 +4,12 @@ import { CircleAlert, CircleCheck, ListChecks, LoaderCircle, LockKeyhole, Triang
 import Link from "next/link"
 import type { ReactNode } from "react"
 import { cn } from "cn"
+import { cardSurface } from "@/components/ui/card"
 import { StatementImportPasswordForm } from "@/components/statement-import-password-form"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { UndoImportDialog } from "@/components/undo-import-dialog"
+import { canRetry, canReview, canUndo, isProcessing, isWaitingForPassword } from "@/lib/import-status"
 import {
-  canBeUndone,
   importHeadline,
   importNews,
   importSourceLabel,
@@ -47,7 +48,7 @@ function StatusRow({ icon, title, meta, role, actions }: StatusRowProps) {
     <li className="animate-in fade-in slide-in-from-bottom-2 duration-200 motion-reduce:animate-none">
       <div
         role={role}
-        className="flex items-start gap-3 rounded-xl bg-card px-4 py-3 shadow-xs ring-1 ring-foreground/10 dark:shadow-none"
+        className={cn(cardSurface, "flex items-start gap-3 px-4 py-3")}
       >
         <span className="mt-0.5 shrink-0">{icon}</span>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -76,10 +77,10 @@ function DismissButton({ label, onClick }: { label: string; onClick: () => void 
 }
 
 function ImportCard({ statementImport, onDismiss, onRetry, onUndo, onSubmitPassword }: { statementImport: StatementImport } & Omit<StatementImportCardsProps, "imports" | "className">) {
-  const { id, status } = statementImport
+  const { id } = statementImport
   const source = importSourceLabel(statementImport)
 
-  if (status === "NEEDS_PASSWORD") {
+  if (isWaitingForPassword(statementImport)) {
     return (
       <StatusRow
         icon={<LockKeyhole aria-hidden className="size-4 text-primary" />}
@@ -94,7 +95,7 @@ function ImportCard({ statementImport, onDismiss, onRetry, onUndo, onSubmitPassw
     )
   }
 
-  if (status === "FAILED") {
+  if (canRetry(statementImport)) {
     return (
       <StatusRow
         role="alert"
@@ -107,7 +108,8 @@ function ImportCard({ statementImport, onDismiss, onRetry, onUndo, onSubmitPassw
             <Button
               type="button"
               variant="outline"
-              className="mt-2 h-10 self-start pointer-fine:h-8"
+              size="compact"
+              className="mt-2 self-start text-foreground"
               onClick={onRetry}
             >
               Reintentar
@@ -120,7 +122,7 @@ function ImportCard({ statementImport, onDismiss, onRetry, onUndo, onSubmitPassw
   }
 
   const headline = importHeadline(statementImport)
-  if (status === "PROCESSING" || !headline) {
+  if (isProcessing(statementImport) || !headline) {
     return (
       <StatusRow
         role="status"
@@ -133,7 +135,7 @@ function ImportCard({ statementImport, onDismiss, onRetry, onUndo, onSubmitPassw
     )
   }
 
-  if (status === "READY_FOR_REVIEW") {
+  if (canReview(statementImport)) {
     return (
       <StatusRow
         role="status"
@@ -146,7 +148,7 @@ function ImportCard({ statementImport, onDismiss, onRetry, onUndo, onSubmitPassw
             ))}
             <Link
               href={reviewPath(id)}
-              className={cn(buttonVariants({ variant: "outline" }), "mt-2 h-10 self-start text-foreground pointer-fine:h-8")}
+              className={cn(buttonVariants({ variant: "outline", size: "compact" }), "mt-2 self-start text-foreground")}
             >
               Revisar
             </Link>
@@ -181,7 +183,7 @@ function ImportCard({ statementImport, onDismiss, onRetry, onUndo, onSubmitPassw
               <p className="tabular-nums">{difference}</p>
             </div>
           )}
-          {canBeUndone(statementImport) && (
+          {canUndo(statementImport) && (
             <UndoImportDialog
               className="mt-1"
               expenseCount={statementImport.summary?.expenseCount ?? 0}

@@ -1,5 +1,4 @@
-import type { Prisma } from '../../generated/prisma/client.js';
-import type { ImportContext } from './import-context.js';
+import type { CardsStep } from './import-context.js';
 
 /** How far apart an imported and a hand-entered Expense may be dated and still look like one spend. */
 const WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
@@ -10,7 +9,7 @@ const WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
  * amount and Currency and is dated within ±3 days. The pairs keep the import
  * in review until the User keeps the imported one or both.
  */
-export async function flagPossibleDuplicates(tx: Prisma.TransactionClient, context: ImportContext): Promise<void> {
+export async function flagPossibleDuplicates({ tx, context }: CardsStep): Promise<void> {
   const imported = await tx.expense.findMany({
     where: { statementImportId: context.importId },
     select: { id: true, amount: true, currency: true, occurredAt: true },

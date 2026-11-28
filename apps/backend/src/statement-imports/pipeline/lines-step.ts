@@ -5,8 +5,7 @@ import type { ExtractedLine, ExtractedLineKind } from '../extractor/statement-ex
 import type { CatalogCategory } from '../extractor/statement-extractor.js';
 import { merchantKeyOf } from '../merchant-key.js';
 import { merchantRulesFor } from '../review/merchant-rules.js';
-import type { CardDirectory } from './cards-step.js';
-import type { Extracted, ImportContext } from './import-context.js';
+import type { CardsStep } from './import-context.js';
 
 type Currency = 'ARS' | 'USD';
 export type CurrencyTotals = Record<Currency, Prisma.Decimal>;
@@ -111,12 +110,7 @@ function classify(
  * Detail and category. Payments and adjustments are ignored and refunds only
  * reported. Returns the period's extracted charges and adjustments per Currency.
  */
-export async function recordLines(
-  tx: Prisma.TransactionClient,
-  context: ImportContext,
-  { extraction, catalog }: Extracted,
-  cards: CardDirectory,
-): Promise<LineTotals> {
+export async function recordLines({ tx, context, extraction, catalog, cards }: CardsStep): Promise<LineTotals> {
   const charges: CurrencyTotals = { ARS: new Prisma.Decimal(0), USD: new Prisma.Decimal(0) };
   const adjustments: CurrencyTotals = { ARS: new Prisma.Decimal(0), USD: new Prisma.Decimal(0) };
   const { closingDate } = extraction.statement;

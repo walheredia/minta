@@ -11,7 +11,7 @@ import { flagPossibleDuplicates } from './duplicates-step.js';
 import { extractStatement } from './extract-step.js';
 import { finishImport } from './finish-step.js';
 import type { ImportContext } from './import-context.js';
-import { FAILURE_REASONS, ImportFailure } from './import-failure.js';
+import { FAILURE_REASONS, ImportFailure, failImports } from './import-failure.js';
 import { reconcileInstallments } from './installments-step.js';
 import { recordLines } from './lines-step.js';
 
@@ -65,12 +65,13 @@ export class StatementImportPipeline implements OnApplicationShutdown {
 
       await this.prisma.$transaction(
         async (tx) => {
-          const cards = await upsertCards(tx, context, extracted.extraction);
-          await refuseDuplicateStatement(tx, context, extracted.extraction, cards.cardAccountId);
-          const lineTotals = await recordLines(tx, context, extracted, cards);
-          await reconcileInstallments(tx, context, extracted.extraction, cards);
-          await flagPossibleDuplicates(tx, context);
-          await finishImport(tx, context, extracted.extraction, cards, lineTotals);
+          const imported = { tx, context, ...extracted };
+          const step = { ...imported, cards: await upsertCards(imported) };
+          await refuseDuplicateStatement(step);
+          const lineTotals = await recordLines(step);
+          await reconcileInstallments(step);
+          await flagPossibleDuplicates(step);
+          await finishImport(step, lineTotals);
         },
         { timeout: 30_000 },
       );
@@ -80,21 +81,9 @@ export class StatementImportPipeline implements OnApplicationShutdown {
       }
       const failure =
         error instanceof ImportFailure ? error : new ImportFailure(FAILURE_REASONS.unreadable, false);
-      await this.fail(context, failure).catch((failError: unknown) => {
+      await failImports(this.prisma, failure, { id: context.importId }).catch((failError: unknown) => {
         this.logger.error(`Could not mark Statement Import ${context.importId} as failed`, failError);
       });
     }
-  }
-
-  private async fail(context: ImportContext, failure: ImportFailure): Promise<void> {
-    await this.prisma.statementImport.update({
-      where: { id: context.importId },
-      data: {
-        status: 'FAILED',
-        failureReason: failure.reason,
-        failureCountsAgainstQuota: failure.countsAgainstQuota,
-        finishedAt: new Date(),
-      },
-    });
   }
 }

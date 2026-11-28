@@ -3,6 +3,7 @@
 import { useId, useState } from "react"
 import { ChevronDown, CircleAlert, Info } from "lucide-react"
 import { InlineNameEdit } from "@/components/inline-name-edit"
+import { cardSurface } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import {
   CURRENCIES,
@@ -39,7 +40,7 @@ export function CardAccountCard({ account, onRename, onDismiss }: CardAccountCar
   return (
     <article
       aria-labelledby={titleId}
-      className="flex min-w-0 flex-col rounded-xl bg-card text-card-foreground shadow-xs ring-1 ring-foreground/10 dark:shadow-none"
+      className={cn(cardSurface, "flex min-w-0 flex-col")}
     >
       <header className="flex flex-col gap-0.5 px-4 pt-3 pb-3 sm:px-5">
         <InlineNameEdit
@@ -222,8 +223,7 @@ function UpcomingInstallmentRow({
           <Button
             type="button"
             variant="ghost"
-            size="sm"
-            className="h-10 pointer-fine:h-7"
+            size="compact"
             disabled={dismissing}
             onClick={() => void handleDismiss()}
           >

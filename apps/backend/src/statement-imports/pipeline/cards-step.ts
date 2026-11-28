@@ -1,7 +1,6 @@
-import type { Prisma } from '../../generated/prisma/client.js';
 import { displayCardholderName, normalizeCardholderName } from '../cardholder-name.js';
 import type { ExtractedCard, ExtractedLine } from '../extractor/statement-extraction.schema.js';
-import type { ImportContext, ReadStatement } from './import-context.js';
+import type { ImportStep, ReadStatement } from './import-context.js';
 import { ImportFailure, FAILURE_REASONS } from './import-failure.js';
 
 /** Who a Statement Line belongs to, once Cards and Cardholders exist. */
@@ -50,11 +49,7 @@ function primaryCardholderName(extraction: ReadStatement): string | null {
  * Household), its Card Account and its Cards. Records which ones this import
  * created, so its result can announce them.
  */
-export async function upsertCards(
-  tx: Prisma.TransactionClient,
-  context: ImportContext,
-  extraction: ReadStatement,
-): Promise<CardDirectory> {
+export async function upsertCards({ tx, context, extraction }: ImportStep): Promise<CardDirectory> {
   const { householdId, importId } = context;
 
   const cardholderIds = new Map<string, string>();

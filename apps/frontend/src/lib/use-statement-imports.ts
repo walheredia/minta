@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { canRetry, canUndo, isProcessing } from "@/lib/import-status"
 import { apiFetch } from "@/lib/api-client"
 import { prepareStatementFiles } from "@/lib/statement-files"
 import {
@@ -122,12 +123,12 @@ export function useStatementImports({
         return (
           before !== undefined &&
           before !== item.status &&
-          (item.status === "COMPLETED" || item.status === "READY_FOR_REVIEW")
+          canUndo(item)
         )
       })
       // A failure on Minta's or the API's side gives its quota back.
       const justFailed = data.some(
-        (item) => item.status === "FAILED" && knownStatuses.current.get(item.id) === "PROCESSING"
+        (item) => canRetry(item) && knownStatuses.current.get(item.id) === "PROCESSING"
       )
       knownStatuses.current = new Map(data.map((item) => [item.id, item.status]))
       setImports(data)
@@ -145,7 +146,7 @@ export function useStatementImports({
     void refreshQuota()
   }, [refresh, refreshQuota])
 
-  const anyProcessing = imports.some((item) => item.status === "PROCESSING")
+  const anyProcessing = imports.some(isProcessing)
   useEffect(() => {
     if (!anyProcessing) return
     const timer = window.setInterval(() => void refresh(), pollIntervalMs)

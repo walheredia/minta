@@ -1,8 +1,7 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import type { ExtractedLine } from '../extractor/statement-extraction.schema.js';
 import { merchantKeyOf } from '../merchant-key.js';
-import type { CardDirectory } from './cards-step.js';
-import type { ImportContext, ReadStatement } from './import-context.js';
+import type { CardsStep, ReadStatement } from './import-context.js';
 import { installmentOf } from './lines-step.js';
 
 const MERCHANT_NAME_MAX_LENGTH = 120;
@@ -70,12 +69,7 @@ function planLinesOf(extraction: ReadStatement, cardAccountId: string): PlanLine
  *   unless an earlier Statement already created them. A plan first seen
  *   mid-way (5/12) only gets the later ones.
  */
-export async function reconcileInstallments(
-  tx: Prisma.TransactionClient,
-  context: ImportContext,
-  extraction: ReadStatement,
-  cards: CardDirectory,
-): Promise<void> {
+export async function reconcileInstallments({ tx, context, extraction, cards }: CardsStep): Promise<void> {
   const { closingDate } = extraction.statement;
   const planLines = planLinesOf(extraction, cards.cardAccountId);
 

@@ -99,11 +99,13 @@ Rules:
 
 - Radius: `--radius` = 0.75rem. Cards `rounded-xl`, controls `rounded-lg`, pills/badges `rounded-full`.
 - Depth comes from **surface contrast + hairline ring**, not heavy shadows. Light mode may use `shadow-xs`/`shadow-sm` on raised cards; dark mode uses a lighter surface + `ring-1 ring-border`.
+- Raised surfaces are `<Card>` (`ring-1 ring-border`, `shadow-xs`, `dark:shadow-none` built in). An element that can't be a `Card` (a `<ul>`, a link) takes the same look from `cardSurface` in `components/ui/card.tsx`; never hand-roll the ring and shadow.
 - One elevated layer at a time (a dialog over a page, not cards inside cards inside cards).
 
 ### Controls
 
 - Form controls and primary buttons in forms are **`h-10`** (`size="lg"` on `Button`, `h-10` on `Input`/`Select`). The compact `h-8` sizes are for toolbars and dense rows only.
+- Actions inside rows, cards and disclosures (Reintentar, Revisar, Descartar, Deshacer, "Ver los N movimientos") use `size="compact"`: `h-10` on touch screens, `h-8` with a mouse (`pointer-fine:`). Don't hand-roll `h-10 pointer-fine:h-8`.
 - Every field has a visible `<Label>`. Placeholder text is an example, never the label.
 - Focus is always visible (`ring-3 ring-ring/50`). Never remove outlines without a replacement.
 - Touch targets ≥ 40px on mobile.

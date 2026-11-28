@@ -1,10 +1,12 @@
 "use client"
 
+import { cn } from "cn"
 import { useCallback, useEffect, useId, useState } from "react"
 import Link from "next/link"
 import { CircleAlert, CreditCard } from "lucide-react"
 import { CardAccountCard } from "@/components/card-account-card"
 import { CardholdersSection } from "@/components/cardholders-section"
+import { cardSurface } from "@/components/ui/card"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { apiFetch } from "@/lib/api-client"
@@ -183,7 +185,7 @@ function CommitmentTiles({ commitment }: { commitment: CardAccountsOverview["com
         {CURRENCIES.map((currency) => (
           <div
             key={currency}
-            className="flex min-w-0 flex-col gap-1 rounded-xl bg-card px-4 py-3 shadow-xs ring-1 ring-foreground/10 dark:shadow-none"
+            className={cn(cardSurface, "flex min-w-0 flex-col gap-1 px-4 py-3")}
           >
             <span className="text-xs text-muted-foreground">{currency === "ARS" ? "Pesos" : "Dólares"}</span>
             <span className="truncate text-2xl font-semibold tracking-tight tabular-nums sm:text-3xl">

@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { ExpenseCategoriesService } from '../../expense-categories/expense-categories.service.js';
-import { householdIdOf } from '../../households/household-of.js';
+import { householdImportOr404 } from '../household-import.js';
+import { canReview } from '../import-status.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { statementImportWithResult, toStatementImportResponse } from '../statement-import-response.js';
 import { rememberMerchantRule } from './merchant-rules.js';
@@ -28,13 +29,9 @@ export class StatementImportReviewService {
    * ("Dejar para después"). Returns the import as `GET /:id` would.
    */
   async review(userId: string, id: string, dto: ReviewImportDto) {
-    const householdId = await householdIdOf(this.prisma, userId);
-    const statementImport = await this.prisma.statementImport.findFirst({
-      where: { id, householdId, undoneAt: null },
-      select: { status: true },
-    });
-    if (!statementImport) throw new NotFoundException();
-    if (statementImport.status !== 'READY_FOR_REVIEW') {
+    const { householdId, statementImport } = await householdImportOr404(this.prisma, userId, id, { select: { status: true, undoneAt: true } });
+    if (statementImport.undoneAt) throw new NotFoundException();
+    if (!canReview(statementImport)) {
       throw new ConflictException('Esta importación no tiene nada para revisar.');
     }
 

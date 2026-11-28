@@ -224,14 +224,6 @@ export function totalsDifference(statementImport: StatementImport): string | nul
   return sentences.filter((sentence) => sentence !== null).join(" ")
 }
 
-/** Imports that recorded Expenses, so they can be undone. */
-export function canBeUndone(statementImport: StatementImport): boolean {
-  return (
-    statementImport.undoneAt === null &&
-    (statementImport.status === "COMPLETED" || statementImport.status === "READY_FOR_REVIEW")
-  )
-}
-
 /** The Household's monthly import quota, from `GET /api/statement-imports/quota`. */
 export interface ImportQuota {
   pdf: { used: number; limit: number }
@@ -292,8 +284,4 @@ export function upcomingPlans(upcoming: UpcomingInstallment[]): { key: string; l
     key,
     label: `${installment.merchantName} · ${count === 1 ? "1 cuota" : `${count} cuotas`} de ${formatAmount(installment.amount, installment.currency)}`,
   }))
-}
-
-export function isFinished(statementImport: StatementImport): boolean {
-  return statementImport.status === "COMPLETED" || statementImport.status === "FAILED"
 }

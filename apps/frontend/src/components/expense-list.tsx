@@ -175,7 +175,7 @@ interface TotalTileProps {
 
 function TotalTile({ currency, label, total, count }: TotalTileProps) {
   return (
-    <Card className="gap-2 px-5 py-4 shadow-xs sm:gap-3 sm:py-5 dark:shadow-none">
+    <Card className="gap-2 px-5 py-4 sm:gap-3 sm:py-5">
       <div className="flex items-center justify-between">
         <span className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
           {label}
@@ -330,7 +330,7 @@ export function ExpenseList({
         />
       </div>
 
-      <Card className="gap-0 py-0 shadow-xs dark:shadow-none">
+      <Card className="gap-0 py-0">
         <div className="flex items-center justify-between border-b px-5 py-3.5">
           <h2 className="text-sm font-semibold text-foreground">Historial</h2>
           {!loading && expenses.length > 0 && (
