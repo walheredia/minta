@@ -1,5 +1,8 @@
 import Anthropic from '@anthropic-ai/sdk';
-import type { BetaMessageStreamParams } from '@anthropic-ai/sdk/resources/beta/messages/messages';
+import type {
+  BetaMessage,
+  BetaMessageStreamParams,
+} from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import {
   statementExtractionJsonSchema,
   statementExtractionSchema,
@@ -131,8 +134,19 @@ export function buildExtractionRequest(input: ExtractionInput): BetaMessageStrea
  * (long Statements produce long outputs) and read from the final message.
  * The API key comes from the server's `ANTHROPIC_API_KEY`, never the client.
  */
+export interface ClaudeStatementExtractorOptions {
+  /**
+   * Sees every final API message before it is parsed, refusals and
+   * truncations included. The extraction eval uses it to price each run
+   * from `usage`.
+   */
+  onMessage?: (message: BetaMessage) => void;
+}
+
 export class ClaudeStatementExtractor implements StatementExtractor {
   private client: Anthropic | null = null;
+
+  constructor(private readonly options: ClaudeStatementExtractorOptions = {}) {}
 
   /** Created on first use, so the app boots without a key (tests, fake mode). */
   private anthropic(): Anthropic {
@@ -147,6 +161,7 @@ export class ClaudeStatementExtractor implements StatementExtractor {
     } catch (error) {
       throw new StatementExtractionError('The Claude API request failed.', { cause: error });
     }
+    this.options.onMessage?.(message);
 
     if (message.stop_reason === 'refusal') {
       throw new StatementExtractionError(
