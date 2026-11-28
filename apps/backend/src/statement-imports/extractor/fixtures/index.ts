@@ -37,6 +37,28 @@ function line(overrides: Partial<FixtureLine> & Pick<FixtureLine, 'rawMerchant' 
 
 const noUpcoming = { upcomingInstallmentTotals: null };
 
+/** A Macro Visa Statement with one titular card, used by the review fixtures. */
+function reviewFixture(closingDate: string, dueDate: string, lines: FixtureLine[]): StatementFixture {
+  const total = lines.reduce((sum, { amount }) => sum + Number(amount), 0).toFixed(2);
+  return {
+    isStatement: true,
+    mixedScreenshots: false,
+    statement: {
+      issuer: 'Macro',
+      accountSuffix: '5150',
+      closingDate,
+      dueDate,
+      totals: {
+        ARS: { balanceDue: total, previousBalance: '0.00', payments: '0.00', periodCharges: null },
+        USD: null,
+      },
+    },
+    cards: [{ label: 'Visa Signature', network: 'Visa', lastFour: '9876', cardholderName: 'LUCIA DIAZ', additional: false }],
+    lines,
+    ...noUpcoming,
+  };
+}
+
 export const STATEMENT_FIXTURES: Record<string, StatementFixture> = {
   /**
    * A bank Visa with an account number and one titular card with its last
@@ -226,6 +248,117 @@ export const STATEMENT_FIXTURES: Record<string, StatementFixture> = {
         merchantName: 'Transferencia de deuda',
         amount: '1540.00',
         kind: 'ADJUSTMENT',
+      }),
+    ],
+    ...noUpcoming,
+  },
+
+  /**
+   * A Statement where Claude is unsure about some Merchants: three
+   * MercadoLibre purchases and a kiosk land on "Otros" with
+   * `confident: false`, so the import ends ready for review.
+   */
+  'review-visa-macro-2026-11': reviewFixture('2026-11-25', '2026-12-07', [
+    line({
+      date: '2026-11-02',
+      rawMerchant: 'MERPAGO*MERCADOLIBRE 00012345',
+      merchantName: 'MercadoLibre',
+      amount: '25000.00',
+      category: 'Otros',
+      confident: false,
+    }),
+    line({
+      date: '2026-11-09',
+      rawMerchant: 'MERPAGO*MERCADOLIBRE 00067890',
+      merchantName: 'MercadoLibre',
+      amount: '12000.00',
+      category: 'Otros',
+      confident: false,
+    }),
+    line({
+      date: '2026-11-16',
+      rawMerchant: 'MERPAGO*MERCADOLIBRE',
+      merchantName: 'MercadoLibre',
+      amount: '8000.00',
+      category: 'Otros',
+      confident: false,
+    }),
+    line({
+      date: '2026-11-04',
+      rawMerchant: 'KIOSCO EL PATO 000123',
+      merchantName: 'Kiosco El Pato',
+      amount: '3500.00',
+      category: 'Otros',
+      confident: false,
+    }),
+    line({
+      date: '2026-11-06',
+      rawMerchant: 'COTO SUC 045 00012345',
+      merchantName: 'Coto',
+      amount: '40000.00',
+      category: 'Supermercado',
+    }),
+  ]),
+
+  /**
+   * The next month of the same card: the same unsure Merchants again, to
+   * check that what the Household taught Minta is applied.
+   */
+  'review-visa-macro-2026-12': reviewFixture('2026-12-26', '2027-01-08', [
+    line({
+      date: '2026-12-03',
+      rawMerchant: 'MERPAGO*MERCADOLIBRE 00099999',
+      merchantName: 'MercadoLibre',
+      amount: '30000.00',
+      category: 'Otros',
+      confident: false,
+    }),
+    line({
+      date: '2026-12-05',
+      rawMerchant: 'KIOSCO EL PATO 000456',
+      merchantName: 'Kiosco El Pato',
+      amount: '2500.00',
+      category: 'Otros',
+      confident: false,
+    }),
+  ]),
+
+  /**
+   * The Galicia account's next Statement, read with lines missing: its lines
+   * don't add up to what it declares. ARS prints its period charges itself;
+   * USD's come from balance due - previous balance + payments.
+   */
+  'visa-galicia-2026-12-short': {
+    isStatement: true,
+    mixedScreenshots: false,
+    statement: {
+      issuer: 'Galicia',
+      accountSuffix: '4821',
+      closingDate: '2026-12-28',
+      dueDate: '2027-01-11',
+      totals: {
+        ARS: { balanceDue: '61000.00', previousBalance: '96800.50', payments: '96800.50', periodCharges: '61000.00' },
+        USD: { balanceDue: '5.00', previousBalance: '1.99', payments: '1.99', periodCharges: null },
+      },
+    },
+    cards: [
+      { label: 'Visa Gold', network: 'Visa', lastFour: '1234', cardholderName: 'ANA PEREZ', additional: false },
+    ],
+    lines: [
+      line({
+        date: '2026-12-04',
+        rawMerchant: 'COTO SUC 045 00012399',
+        merchantName: 'Coto',
+        amount: '60000.00',
+        category: 'Supermercado',
+      }),
+      line({
+        date: '2026-12-12',
+        rawMerchant: 'Google One A35536503USD 4,99',
+        merchantName: 'Google One',
+        amount: '4.99',
+        currency: 'USD',
+        category: 'Google One',
       }),
     ],
     ...noUpcoming,

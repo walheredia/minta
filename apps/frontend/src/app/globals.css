@@ -29,6 +29,7 @@
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
+  --color-warning: var(--warning);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
@@ -73,6 +74,7 @@
   --gold: oklch(0.7 0.16 70);
   --gold-foreground: oklch(0.2 0.015 170);
   --destructive: oklch(0.56 0.21 27);
+  --warning: oklch(0.6 0.15 60);
   --border: oklch(0.915 0.008 165);
   --input: oklch(0.88 0.01 165);
   --ring: oklch(0.6 0.13 165);
@@ -110,6 +112,7 @@
   --gold: oklch(0.83 0.15 84);
   --gold-foreground: oklch(0.18 0.02 170);
   --destructive: oklch(0.7 0.18 22);
+  --warning: oklch(0.8 0.14 75);
   --border: oklch(0.96 0.02 165 / 9%);
   --input: oklch(0.96 0.02 165 / 14%);
   --ring: oklch(0.76 0.15 163);

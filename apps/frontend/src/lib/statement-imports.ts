@@ -1,4 +1,4 @@
-import { formatAmount, type Currency } from "@/lib/expenses"
+import { formatAmount, type CategoryRef, type Currency, type ExpenseCategory } from "@/lib/expenses"
 
 export type StatementImportStatus =
   | "PROCESSING"
@@ -30,11 +30,53 @@ export interface StatementImport {
     totals: Record<Currency, string>
     refunds: { merchantName: string; date: string | null; amount: string; currency: Currency }[]
   } | null
+  /** Extracted lines vs. the Statement's declared period charges; null until read. */
+  totalsCheck: {
+    status: "MATCHES" | "MISMATCH" | "UNCHECKED"
+    /** `difference` is declared - extracted: positive when lines are missing. */
+    currencies: { currency: Currency; declared: string; extracted: string; difference: string }[]
+  } | null
+  undoneAt: string | null
   created: {
     cardAccounts: { id: string; issuer: string; displayName: string }[]
     cards: { id: string; label: string; lastFour: string | null; cardholderName: string; additional: boolean }[]
     cardholders: { id: string; name: string }[]
   }
+  /** What is left to review (ticket 07 adds `duplicates`). */
+  review?: { groups: ReviewGroup[] }
+}
+
+/** The Pending Review Expenses of one Merchant in an import. */
+export interface ReviewGroup {
+  /** null groups the lines whose Merchant couldn't be identified: never remembered. */
+  merchantKey: string | null
+  merchantName: string
+  total: Record<Currency, string>
+  /** The best guess, prefilled in the picker. */
+  category: ExpenseCategory
+  expenses: ReviewExpense[]
+}
+
+export interface ReviewExpense {
+  id: string
+  amount: string
+  currency: Currency
+  occurredAt: string
+  detail: string | null
+  category: ExpenseCategory
+}
+
+/** One group's decision, as `POST /api/statement-imports/:id/review` takes it. */
+export interface ReviewGroupDecision {
+  merchantKey: string | null
+  category: CategoryRef
+  remember: boolean
+  overrides: { expenseId: string; category: CategoryRef }[]
+}
+
+/** The review screen of an import. */
+export function reviewPath(statementImportId: string): string {
+  return `/gastos/importaciones/${statementImportId}`
 }
 
 // The API also sends `statement.upcomingInstallmentTotals`
@@ -70,7 +112,7 @@ export interface UpcomingInstallment {
 export const STATUS_POLL_INTERVAL_MS = 3000
 
 /** "28/11" from "2026-11-28". */
-function dayAndMonth(isoDate: string): string {
+export function dayAndMonth(isoDate: string): string {
   const [, month, day] = isoDate.split("-")
   return `${Number(day)}/${month}`
 }
@@ -129,6 +171,37 @@ export function importNews(statementImport: StatementImport): string[] {
   }
 
   return news
+}
+
+/**
+ * How far the extracted lines are from the Statement's total, one sentence
+ * per direction: "Faltan $ 1.000,00 y US$ 0,01." Null when they match or
+ * couldn't be checked.
+ */
+export function totalsDifference(statementImport: StatementImport): string | null {
+  const check = statementImport.totalsCheck
+  if (check?.status !== "MISMATCH") return null
+
+  const missing: string[] = []
+  const extra: string[] = []
+  for (const { currency, difference } of check.currencies) {
+    const amount = Number(difference)
+    if (amount > 0) missing.push(formatAmount(amount, currency))
+    if (amount < 0) extra.push(formatAmount(-amount, currency))
+  }
+  const sentences = [
+    extra.length > 0 ? `Sobran ${extra.join(" y ")}.` : null,
+    missing.length > 0 ? `Faltan ${missing.join(" y ")}.` : null,
+  ]
+  return sentences.filter((sentence) => sentence !== null).join(" ")
+}
+
+/** Imports that recorded Expenses, so they can be undone. */
+export function canBeUndone(statementImport: StatementImport): boolean {
+  return (
+    statementImport.undoneAt === null &&
+    (statementImport.status === "COMPLETED" || statementImport.status === "READY_FOR_REVIEW")
+  )
 }
 
 /** The Household's monthly import quota, from `GET /api/statement-imports/quota`. */

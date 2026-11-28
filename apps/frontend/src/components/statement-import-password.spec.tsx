@@ -35,6 +35,8 @@ const waiting: StatementImport = {
   finishedAt: null,
   statement: null,
   summary: null,
+  totalsCheck: null,
+  undoneAt: null,
   created: { cardAccounts: [], cards: [], cardholders: [] },
 }
 

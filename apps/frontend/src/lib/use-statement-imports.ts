@@ -15,6 +15,7 @@ const QUOTA_URL = "/api/statement-imports/quota"
 const NOTE_SEEN_KEY = "minta:statement-import-note-seen"
 
 const UPLOAD_FAILED_MESSAGE = "No pudimos subir el resumen. Probá otra vez."
+const UNDO_FAILED_MESSAGE = "No pudimos deshacer la importación. Probá otra vez."
 const PASSWORD_FAILED_MESSAGE = "No pudimos abrir el PDF. Probá otra vez."
 const OFFLINE_MESSAGE = "Sin conexión con el servidor. Revisá tu internet y probá otra vez."
 
@@ -103,7 +104,13 @@ export function useStatementImports({
 
       const justImported = data.some((item) => {
         const before = knownStatuses.current.get(item.id)
-        return before !== undefined && before !== "COMPLETED" && item.status === "COMPLETED"
+        // Expenses are recorded when reading ends, whether or not some of
+        // them still need review.
+        return (
+          before !== undefined &&
+          before !== item.status &&
+          (item.status === "COMPLETED" || item.status === "READY_FOR_REVIEW")
+        )
       })
       // A failure on Minta's or the API's side gives its quota back.
       const justFailed = data.some(
@@ -194,6 +201,22 @@ export function useStatementImports({
     void apiFetch(`/api/statement-imports/${id}/dismiss`, { method: "POST" }).catch(() => undefined)
   }
 
+  /**
+   * Undoes an import: its card goes and the Expenses reload. Resolves to the
+   * reason when it couldn't be undone, for the confirmation dialog.
+   */
+  async function undo(id: string): Promise<string | null> {
+    try {
+      const response = await apiFetch(`/api/statement-imports/${id}`, { method: "DELETE" })
+      if (!response.ok) return await errorMessageOf(response, UNDO_FAILED_MESSAGE)
+    } catch {
+      return OFFLINE_MESSAGE
+    }
+    setImports((previous) => previous.filter((item) => item.id !== id))
+    onImportedRef.current()
+    return null
+  }
+
   function openPicker() {
     inputRef.current?.click()
   }
@@ -208,6 +231,7 @@ export function useStatementImports({
     upload,
     submitPassword,
     dismiss,
+    undo,
     openPicker,
   }
 }

@@ -47,6 +47,8 @@ const processing = (id: string, fileName: string, extra: Partial<StatementImport
   finishedAt: null,
   statement: null,
   summary: null,
+  totalsCheck: null,
+  undoneAt: null,
   created: { cardAccounts: [], cards: [], cardholders: [] },
   ...extra,
 })

@@ -65,6 +65,8 @@ const processing: StatementImport = {
   finishedAt: null,
   statement: null,
   summary: null,
+  totalsCheck: null,
+  undoneAt: null,
   created: { cardAccounts: [], cards: [], cardholders: [] },
 }
 
@@ -185,6 +187,52 @@ describe("ExpensesManager", () => {
       expect(await screen.findByText("Calzado")).toBeInTheDocument()
     })
 
+    it("reloads the Expenses and tells how many wait for review when an import needs it", async () => {
+      const pendingExpense: Expense = {
+        ...importedExpense,
+        category: { id: "cat_otros", name: "Otros", source: "SYSTEM" },
+        statementImportId: "imp_1",
+        merchant: { key: "ZAPATERIALUIS", name: "Zapatería Luis" },
+        pendingReview: true,
+      }
+      const readyForReview: StatementImport = {
+        ...completed,
+        status: "READY_FOR_REVIEW",
+        summary: { ...completed.summary!, pendingReviewCount: 1 },
+      }
+      routeFetch({
+        "GET /api/expenses": [jsonResponse(200, expenses), jsonResponse(200, [pendingExpense, ...expenses])],
+        [ACTIVE_IMPORTS]: [jsonResponse(200, [processing]), jsonResponse(200, [readyForReview])],
+        "GET /api/expenses/pending-review/count": [
+          jsonResponse(200, { count: 0, statementImportId: null }),
+          jsonResponse(200, { count: 1, statementImportId: "imp_1" }),
+        ],
+      })
+
+      render(<ExpensesManager viewerId="user_1" importPollIntervalMs={20} />)
+
+      expect(await screen.findByText("Por revisar")).toBeInTheDocument()
+      expect(await screen.findByRole("link", { name: /tenés 1 gasto por revisar/i })).toHaveAttribute(
+        "href",
+        "/gastos/importaciones/imp_1"
+      )
+    })
+
+    it("brings the User back to the oldest import with pending Expenses", async () => {
+      routeFetch({
+        "GET /api/expenses": [jsonResponse(200, expenses)],
+        [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
+        "GET /api/expenses/pending-review/count": [jsonResponse(200, { count: 4, statementImportId: "imp_old" })],
+      })
+
+      render(<ExpensesManager viewerId="user_1" />)
+
+      expect(await screen.findByRole("link", { name: /tenés 4 gastos por revisar/i })).toHaveAttribute(
+        "href",
+        "/gastos/importaciones/imp_old"
+      )
+    })
+
     it("shows why an upload was refused", async () => {
       routeFetch({
         "GET /api/expenses": [jsonResponse(200, expenses)],
@@ -215,6 +263,58 @@ describe("ExpensesManager", () => {
 
       expect(await screen.findByRole("alert")).toHaveTextContent('"notas.txt" no es un PDF ni una imagen. Subí el resumen en PDF o capturas.')
       expect(callsTo("/api/statement-imports")).toHaveLength(0)
+    })
+
+    it("shows that the same Statement was already imported", async () => {
+      routeFetch({
+        "GET /api/expenses": [jsonResponse(200, expenses)],
+        [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
+        "POST /api/statement-imports": [
+          jsonResponse(409, { message: "Este resumen ya lo importaste el 03/12.", statusCode: 409 }),
+        ],
+      })
+
+      render(<ExpensesManager viewerId="user_1" />)
+      await screen.findByText("Supermercado")
+
+      pickFile(statementPdf())
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("Este resumen ya lo importaste el 03/12.")
+    })
+
+    it("undoes an import: its card goes away and the Expenses reload", async () => {
+      routeFetch({
+        "GET /api/expenses": [jsonResponse(200, [importedExpense, ...expenses]), jsonResponse(200, expenses)],
+        [ACTIVE_IMPORTS]: [jsonResponse(200, [completed])],
+        "DELETE /api/statement-imports/imp_1": [jsonResponse(204, null)],
+      })
+
+      render(<ExpensesManager viewerId="user_1" />)
+      fireEvent.click(await screen.findByRole("button", { name: "Deshacer" }))
+      fireEvent.click(await screen.findByRole("button", { name: "Sí, deshacer" }))
+
+      await waitFor(() =>
+        expect(screen.queryByText("Visa Galicia · cierre 28/11 · 1 gasto")).not.toBeInTheDocument()
+      )
+      await waitFor(() => expect(screen.queryByText("Calzado")).not.toBeInTheDocument())
+      expect(screen.getByText("Supermercado")).toBeInTheDocument()
+    })
+
+    it("explains when an import couldn't be undone", async () => {
+      routeFetch({
+        "GET /api/expenses": [jsonResponse(200, expenses)],
+        [ACTIVE_IMPORTS]: [jsonResponse(200, [completed])],
+        "DELETE /api/statement-imports/imp_1": [
+          jsonResponse(409, { message: "Esta importación ya se deshizo.", statusCode: 409 }),
+        ],
+      })
+
+      render(<ExpensesManager viewerId="user_1" />)
+      fireEvent.click(await screen.findByRole("button", { name: "Deshacer" }))
+      fireEvent.click(await screen.findByRole("button", { name: "Sí, deshacer" }))
+
+      const dialog = await screen.findByRole("alertdialog")
+      await waitFor(() => expect(dialog).toHaveTextContent("Esta importación ya se deshizo."))
     })
   })
 
