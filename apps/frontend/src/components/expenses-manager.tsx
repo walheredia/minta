@@ -161,6 +161,7 @@ export function ExpensesManager({ viewerId, importPollIntervalMs }: ExpensesMana
           onDismiss={statementImports.dismiss}
           onRetry={statementImports.openPicker}
           onUndo={statementImports.undo}
+          onSubmitPassword={statementImports.submitPassword}
         />
 
         <aside className="lg:sticky lg:top-20 lg:col-start-2 lg:row-span-2 lg:row-start-1">

@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   Delete,
   Get,
@@ -12,6 +13,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
+import { z } from 'zod';
 import { AuthGuard } from '../auth/auth.guard.js';
 import type { RequestWithUser } from '../auth/auth.guard.js';
 import { StatementImportsService } from './statement-imports.service.js';
@@ -20,6 +22,8 @@ import {
   MAX_PDF_BYTES,
   type UploadedStatementFile,
 } from './upload-groups.js';
+
+const passwordSchema = z.object({ password: z.string().min(1).max(256) });
 
 @Controller('statement-imports')
 @UseGuards(AuthGuard)
@@ -63,6 +67,17 @@ export class StatementImportsController {
   @HttpCode(204)
   async undo(@Param('id') id: string, @Req() request: RequestWithUser) {
     await this.statementImports.undo(request.user!.id, id);
+  }
+
+  /** Resumes an import waiting in NEEDS_PASSWORD; a wrong password answers 422. */
+  @Post(':id/password')
+  @HttpCode(202)
+  submitPassword(
+    @Param('id') id: string,
+    @Body({ schema: passwordSchema }) body: z.infer<typeof passwordSchema>,
+    @Req() request: RequestWithUser,
+  ) {
+    return this.statementImports.submitPassword(request.user!.id, id, body.password);
   }
 
   @Post(':id/retry')

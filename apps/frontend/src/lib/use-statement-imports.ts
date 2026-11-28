@@ -16,6 +16,7 @@ const NOTE_SEEN_KEY = "minta:statement-import-note-seen"
 
 const UPLOAD_FAILED_MESSAGE = "No pudimos subir el resumen. Probá otra vez."
 const UNDO_FAILED_MESSAGE = "No pudimos deshacer la importación. Probá otra vez."
+const PASSWORD_FAILED_MESSAGE = "No pudimos abrir el PDF. Probá otra vez."
 const OFFLINE_MESSAGE = "Sin conexión con el servidor. Revisá tu internet y probá otra vez."
 
 // "Has this browser already imported a Statement?" lives in localStorage: the
@@ -170,6 +171,25 @@ export function useStatementImports({
     }
   }
 
+  /**
+   * Sends the password of an import's encrypted PDF. Resolves to the error
+   * to show (wrong password, offline…) or null once the import resumes.
+   */
+  async function submitPassword(id: string, password: string): Promise<string | null> {
+    try {
+      const response = await apiFetch(`/api/statement-imports/${id}/password`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password }),
+      })
+      if (!response.ok) return await errorMessageOf(response, PASSWORD_FAILED_MESSAGE)
+      await refresh()
+      return null
+    } catch {
+      return OFFLINE_MESSAGE
+    }
+  }
+
   function dismiss(id: string) {
     setImports((previous) => previous.filter((item) => item.id !== id))
     void apiFetch(`/api/statement-imports/${id}/dismiss`, { method: "POST" }).catch(() => undefined)
@@ -203,6 +223,7 @@ export function useStatementImports({
     quotaNotice: quota ? quotaNotice(quota) : null,
     inputRef,
     upload,
+    submitPassword,
     dismiss,
     undo,
     openPicker,

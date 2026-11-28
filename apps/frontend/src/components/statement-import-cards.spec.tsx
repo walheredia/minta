@@ -51,14 +51,28 @@ function renderCards(imports: StatementImport[], undoResult: string | null = nul
   const onDismiss = vi.fn()
   const onRetry = vi.fn()
   const onUndo = vi.fn(async () => undoResult)
-  render(<StatementImportCards imports={imports} onDismiss={onDismiss} onRetry={onRetry} onUndo={onUndo} />)
+  render(
+    <StatementImportCards
+      imports={imports}
+      onDismiss={onDismiss}
+      onRetry={onRetry}
+      onUndo={onUndo}
+      onSubmitPassword={vi.fn()}
+    />
+  )
   return { onDismiss, onRetry, onUndo }
 }
 
 describe("StatementImportCards", () => {
   it("renders nothing when there are no active imports", () => {
     const { container } = render(
-      <StatementImportCards imports={[]} onDismiss={vi.fn()} onRetry={vi.fn()} onUndo={vi.fn()} />
+      <StatementImportCards
+        imports={[]}
+        onDismiss={vi.fn()}
+        onRetry={vi.fn()}
+        onUndo={vi.fn()}
+        onSubmitPassword={vi.fn()}
+      />
     )
 
     expect(container).toBeEmptyDOMElement()
