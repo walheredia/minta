@@ -67,10 +67,10 @@ export class StatementImportPipeline implements OnApplicationShutdown {
         async (tx) => {
           const cards = await upsertCards(tx, context, extracted.extraction);
           await refuseDuplicateStatement(tx, context, extracted.extraction, cards.cardAccountId);
-          const charges = await recordLines(tx, context, extracted, cards);
+          const lineTotals = await recordLines(tx, context, extracted, cards);
           await reconcileInstallments(tx, context, extracted.extraction, cards);
           await flagPossibleDuplicates(tx, context);
-          await finishImport(tx, context, extracted.extraction, cards, charges);
+          await finishImport(tx, context, extracted.extraction, cards, lineTotals);
         },
         { timeout: 30_000 },
       );

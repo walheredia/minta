@@ -16,6 +16,7 @@ import { apiFetch } from "@/lib/api-client"
 import { formatAmount, toCategoryRef, type CategoryChoice, type Currency } from "@/lib/expenses"
 import {
   canBeUndone,
+  cardName,
   dayAndMonth,
   type DuplicateDecision,
   type PossibleDuplicate,
@@ -24,6 +25,7 @@ import {
   type ReviewGroup,
   type ReviewGroupDecision,
   type StatementImport,
+  upcomingPlans,
 } from "@/lib/statement-imports"
 import { requestUndoImport } from "@/lib/use-statement-imports"
 
@@ -167,14 +169,10 @@ function ReviewHeader({ statementImport }: { statementImport: StatementImport })
   )
 }
 
-function cardName(card: StatementImport["created"]["cards"][number]): string {
-  return card.lastFour ? `${card.label} ••${card.lastFour}` : card.label
-}
-
 /**
- * "Nuevo en esta importación": what the import added besides Expenses, and
- * the refunds it listed without recording them. Ticket 05 adds the Upcoming
- * Installments created here.
+ * "Nuevo en esta importación": what the import added besides Expenses (Card
+ * Accounts, Cards, Cardholders, Upcoming Installments), and the refunds it
+ * listed without recording them.
  */
 function ImportNews({ statementImport }: { statementImport: StatementImport }) {
   const { created, summary } = statementImport
@@ -186,6 +184,11 @@ function ImportNews({ statementImport }: { statementImport: StatementImport }) {
       value: `${cardName(card)} · ${card.cardholderName}`,
     })),
     ...created.cardholders.map((cardholder) => ({ key: `holder:${cardholder.id}`, label: "Titular", value: cardholder.name })),
+    ...upcomingPlans(created.upcomingInstallments).map((plan) => ({
+      key: `upcoming:${plan.key}`,
+      label: "Cuotas pendientes",
+      value: plan.label,
+    })),
   ]
   const refunds = summary?.refunds ?? []
   if (items.length === 0 && refunds.length === 0) return null

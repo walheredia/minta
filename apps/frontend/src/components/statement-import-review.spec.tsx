@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { StatementImportReview } from "./statement-import-review"
 import type { ExpenseCategory } from "@/lib/expenses"
-import type { PossibleDuplicate, ReviewGroup, StatementImport } from "@/lib/statement-imports"
+import type { PossibleDuplicate, ReviewGroup, StatementImport, UpcomingInstallment } from "@/lib/statement-imports"
 
 const push = vi.fn()
 
@@ -94,7 +94,7 @@ function anImport(
       totals: { ARS: "88500.00", USD: "1.99" },
       refunds: [],
     },
-    created: { cardAccounts: [], cards: [], cardholders: [] },
+    created: { cardAccounts: [], cards: [], cardholders: [], upcomingInstallments: [] },
     totalsCheck: null,
     undoneAt: null,
     review: { groups, duplicates },
@@ -210,6 +210,39 @@ describe("StatementImportReview", () => {
       remember: true,
       overrides: [{ expenseId: "exp_2", category: { source: "SYSTEM", id: "cat_libros" } }],
     })
+  })
+
+  it("lists the Upcoming Installments the import created, one line per purchase", async () => {
+    const upcoming = (number: number, overrides: Partial<UpcomingInstallment> = {}): UpcomingInstallment => ({
+      id: `up_${number}`,
+      cardAccountId: "acc_1",
+      merchantName: "Sport 78",
+      purchaseDate: "2026-10-13",
+      number,
+      count: 6,
+      amount: "10000",
+      currency: "ARS",
+      expectedBillingMonth: "2026-11",
+      status: "PENDING",
+      ...overrides,
+    })
+    const created = {
+      cardAccounts: [],
+      cards: [],
+      cardholders: [],
+      upcomingInstallments: [
+        ...[2, 3, 4, 5, 6].map((number) => upcoming(number)),
+        upcoming(2, { id: "up_skill", merchantName: "Skillshare", count: 3, amount: "12", currency: "USD" }),
+      ],
+    }
+    serve({ "/api/statement-imports/imp_1": () => jsonResponse(200, anImport([], { created })) })
+
+    render(<StatementImportReview statementImportId="imp_1" />)
+
+    const news = await screen.findByRole("region", { name: "Nuevo en esta importación" })
+    expect(within(news).getByText(/Sport 78 · 5 cuotas de \$\s?10\.000,00/)).toBeInTheDocument()
+    expect(within(news).getByText(/Skillshare · 1 cuota de US\$\s?12,00/)).toBeInTheDocument()
+    expect(within(news).getAllByText("Cuotas pendientes")).toHaveLength(2)
   })
 
   it("says everything is classified when nothing is pending", async () => {

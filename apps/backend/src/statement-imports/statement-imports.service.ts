@@ -14,7 +14,8 @@ import { openPdf } from './pdf-decryption.js';
 import type { ImportContext } from './pipeline/import-context.js';
 import { StatementImportQuota } from './import-quota.js';
 import { StatementImportPipeline } from './pipeline/import-pipeline.js';
-import { undoInstallments } from './pipeline/installments-step.js';
+import { undoBlockedByLaterBilling, undoInstallments } from './pipeline/installments-step.js';
+import { restoreReplacedExpenses } from './review/review-duplicates.js';
 import {
   statementImportWithResult,
   toStatementImportResponse,
@@ -222,7 +223,8 @@ export class StatementImportsService {
   /**
    * Undoes a whole import (spec, `DELETE /api/statement-imports/:id`): its
    * Expenses, Statement Lines and the Upcoming Installments it created go;
-   * those it consumed are PENDING again. Card Accounts, Cards, Cardholders
+   * those it consumed are PENDING again; hand-entered Expenses its review
+   * replaced come back. Card Accounts, Cards, Cardholders
    * and Merchant Rules stay. The import is kept, marked undone, so it still
    * counts against the monthly quota but no longer blocks re-importing its
    * file or Statement.
@@ -242,9 +244,13 @@ export class StatementImportsService {
         throw new ConflictException('Esta importación no cargó gastos: no hay nada que deshacer.');
       }
 
+      const blocked = await undoBlockedByLaterBilling(tx, id);
+      if (blocked) throw new ConflictException(blocked);
+
       await tx.statementLine.deleteMany({ where: { statementImportId: id } });
       await tx.expense.deleteMany({ where: { statementImportId: id } });
       await undoInstallments(tx, id);
+      await restoreReplacedExpenses(tx, id);
       await tx.statementImport.update({ where: { id }, data: { undoneAt: new Date() } });
     });
   }

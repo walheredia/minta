@@ -30,6 +30,7 @@ model User {
   cardholders          Cardholder[]
   statementImports     StatementImport[]
   merchantRules        MerchantRule[]
+  replacedExpenses     ReplacedExpense[]
 }
 
 model RefreshToken {
@@ -86,6 +87,7 @@ model SystemExpenseCategory {
 
   expenses      Expense[]
   merchantRules MerchantRule[]
+  replaced      ReplacedExpense[]
 }
 
 // Expense Categories created by a Household's members, visible only to that
@@ -98,10 +100,11 @@ model HouseholdExpenseCategory {
   createdByUserId String
   createdAt       DateTime @default(now())
 
-  household     Household      @relation(fields: [householdId], references: [id])
-  createdBy     User           @relation(fields: [createdByUserId], references: [id])
+  household     Household         @relation(fields: [householdId], references: [id])
+  createdBy     User              @relation(fields: [createdByUserId], references: [id])
   expenses      Expense[]
   merchantRules MerchantRule[]
+  replaced      ReplacedExpense[]
 
   @@unique([householdId, normalizedKey])
 }
@@ -297,6 +300,10 @@ model StatementImport {
   declaredChargesUsd         Decimal?  @db.Decimal(14, 2)
   extractedChargesArs        Decimal?  @db.Decimal(14, 2)
   extractedChargesUsd        Decimal?  @db.Decimal(14, 2)
+  // ADJUSTMENT lines (e.g. "TRANSFERENCIA DEUDA"): in the balance due but
+  // neither charges nor payments, so the derived period charges leave them out.
+  extractedAdjustmentsArs    Decimal?  @db.Decimal(14, 2)
+  extractedAdjustmentsUsd    Decimal?  @db.Decimal(14, 2)
   // The Statement's "cuotas a vencer" section: per-month aggregates
   // ([{ month: "YYYY-MM", ARS, USD, includesLaterMonths }]), never per purchase.
   upcomingInstallmentTotals  Json?
@@ -320,6 +327,7 @@ model StatementImport {
   consumedUpcomingInstallments UpcomingInstallment[] @relation("UpcomingConsumedBy")
   missedUpcomingInstallments   UpcomingInstallment[] @relation("UpcomingMarkedMissingBy")
   possibleDuplicates           PossibleDuplicate[]
+  replacedExpenses             ReplacedExpense[]
 
   @@index([householdId, status])
   @@index([householdId, fileHash])
@@ -428,4 +436,29 @@ model PossibleDuplicate {
   @@unique([importedExpenseId, manualExpenseId])
   @@index([statementImportId])
   @@index([manualExpenseId])
+}
+
+// A hand-entered Expense the review deleted in favour of its imported twin
+// ("Quedarme con el importado"), kept as it was so undoing the import
+// restores it with the same id.
+model ReplacedExpense {
+  id                  String   @id
+  statementImportId   String
+  amount              Decimal  @db.Decimal(12, 2)
+  currency            Currency
+  detail              String?  @db.VarChar(200)
+  occurredAt          DateTime
+  createdAt           DateTime
+  userId              String
+  householdId         String
+  systemCategoryId    String?
+  householdCategoryId String?
+  replacedAt          DateTime @default(now())
+
+  statementImport   StatementImport           @relation(fields: [statementImportId], references: [id], onDelete: Cascade)
+  user              User                      @relation(fields: [userId], references: [id])
+  systemCategory    SystemExpenseCategory?    @relation(fields: [systemCategoryId], references: [id])
+  householdCategory HouseholdExpenseCategory? @relation(fields: [householdCategoryId], references: [id])
+
+  @@index([statementImportId])
 }

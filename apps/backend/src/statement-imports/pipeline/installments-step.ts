@@ -131,6 +131,28 @@ export async function reconcileInstallments(
 }
 
 /**
+ * Why an import can't be undone yet: a later import, still standing, billed
+ * Upcoming Installments this one created, and undoing this one would delete
+ * that history. Null when nothing stands in the way.
+ */
+export async function undoBlockedByLaterBilling(
+  tx: Prisma.TransactionClient,
+  importId: string,
+): Promise<string | null> {
+  const billed = await tx.upcomingInstallment.findFirst({
+    where: { sourceStatementImportId: importId, status: 'BILLED', consumedByImport: { undoneAt: null } },
+    select: { consumedByImport: { select: { closingDate: true } } },
+    orderBy: { expectedBillingMonth: 'desc' },
+  });
+  if (!billed) return null;
+  const closingDate = billed.consumedByImport?.closingDate;
+  const closing = closingDate
+    ? ` del resumen que cierra el ${String(closingDate.getUTCDate()).padStart(2, '0')}/${String(closingDate.getUTCMonth() + 1).padStart(2, '0')}`
+    : ' posterior';
+  return `Primero deshacé la importación${closing}: ya cobró cuotas de esta.`;
+}
+
+/**
  * Undoes what an import did to Upcoming Installments: the ones it billed go
  * back to what they were (PENDING, or MISSING if an earlier Statement had
  * flagged them), the ones it flagged as missing are PENDING again, and the

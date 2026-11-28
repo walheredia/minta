@@ -130,6 +130,7 @@ export function ExpensesManager({ viewerId, importPollIntervalMs }: ExpensesMana
         title="Soltá el resumen para importarlo"
         hint="PDF o capturas · hasta 5 archivos"
         onFiles={(files) => void statementImports.upload(files)}
+        refusal={statementImports.quotaNotice?.exhausted ? statementImports.quotaNotice.message : null}
       />
       <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">

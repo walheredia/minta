@@ -3,7 +3,7 @@ import { BadRequestException } from '@nestjs/common';
 import type { ImageMediaType, StatementSource } from './extractor/statement-extractor.js';
 
 export const MAX_FILES_PER_UPLOAD = 5;
-export const MAX_PDF_BYTES = 10 * 1024 * 1024;
+export const MAX_PDF_BYTES = 20 * 1024 * 1024;
 /** The Claude API's limit for one image. */
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
@@ -68,12 +68,12 @@ export function groupUploads(files: UploadedStatementFile[] | undefined): Upload
     const type = sniff(file.buffer);
     if (type === null) {
       throw new BadRequestException(
-        `"${file.originalname}" no es un PDF ni una imagen. Subí el resumen en PDF o capturas.`,
+        `«${file.originalname}» no es un PDF ni una imagen. Subí el resumen en PDF o capturas.`,
       );
     }
     if (type === 'PDF') {
       if (file.size > MAX_PDF_BYTES) {
-        throw new BadRequestException(`"${file.originalname}" pesa más de 10 MB.`);
+        throw new BadRequestException(`«${file.originalname}» pesa más de 20 MB.`);
       }
       groups.push({
         fileName: file.originalname.slice(0, 255),
@@ -84,7 +84,7 @@ export function groupUploads(files: UploadedStatementFile[] | undefined): Upload
       continue;
     }
     if (file.size > MAX_IMAGE_BYTES) {
-      throw new BadRequestException(`"${file.originalname}" pesa más de 5 MB.`);
+      throw new BadRequestException(`«${file.originalname}» pesa más de 5 MB.`);
     }
     if (imagesAt === -1) imagesAt = groups.length;
     images.push({ file, mediaType: type });

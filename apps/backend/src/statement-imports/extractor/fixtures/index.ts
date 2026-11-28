@@ -217,7 +217,8 @@ export const STATEMENT_FIXTURES: Record<string, StatementFixture> = {
       closingDate: '2026-10-29',
       dueDate: '2026-11-11',
       totals: {
-        ARS: { balanceDue: '27000.00', previousBalance: '0.00', payments: '0.00', periodCharges: null },
+        // The debt transfer adds 1540 to the balance on top of the 27000 of purchases.
+        ARS: { balanceDue: '28540.00', previousBalance: '0.00', payments: '0.00', periodCharges: null },
         USD: null,
       },
     },

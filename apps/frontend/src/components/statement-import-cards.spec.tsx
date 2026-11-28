@@ -17,7 +17,7 @@ function anImport(overrides: Partial<StatementImport>): StatementImport {
     summary: null,
     totalsCheck: null,
     undoneAt: null,
-    created: { cardAccounts: [], cards: [], cardholders: [] },
+    created: { cardAccounts: [], cards: [], cardholders: [], upcomingInstallments: [] },
     ...overrides,
   }
 }
@@ -44,6 +44,7 @@ const completed = anImport({
     cardAccounts: [{ id: "acc_1", issuer: "Galicia", displayName: "Visa Galicia" }],
     cards: [{ id: "card_1", label: "Visa Gold", lastFour: "1234", cardholderName: "Ana Perez", additional: false }],
     cardholders: [{ id: "holder_1", name: "Ana Perez" }],
+    upcomingInstallments: [],
   },
 })
 
@@ -108,6 +109,7 @@ describe("StatementImportCards", () => {
             { id: "h1", name: "Maria Lopez" },
             { id: "h2", name: "Pedro Lopez" },
           ],
+          upcomingInstallments: [],
         },
       },
     ])
@@ -123,6 +125,7 @@ describe("StatementImportCards", () => {
           cardAccounts: [],
           cards: [{ id: "c3", label: "Visa Gold", lastFour: "9876", cardholderName: "Ana Perez", additional: true }],
           cardholders: [],
+          upcomingInstallments: [],
         },
       },
     ])
