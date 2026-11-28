@@ -370,11 +370,13 @@ export function ExpenseList({
                         <span className="truncate text-sm font-medium text-foreground">{expense.category.name}</span>
                         {expense.pendingReview && <PendingReviewBadge />}
                       </span>
-                      <span className="col-start-1 row-start-2 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                      {/* Below sm the meta line also takes the amount column's width, minus room for the row actions. */}
+                      <span className="col-start-1 row-start-2 flex min-w-0 items-baseline gap-1.5 text-xs text-muted-foreground max-sm:col-end-3 max-sm:pr-18">
                         <PersonChip expense={expense} viewerId={viewerId} />
                         {expense.detail && (
                           <>
-                            <span className="truncate">{expense.detail}</span>
+                            {/* Wraps to a second line before truncating, so a Merchant stays readable on phones. */}
+                            <span className="line-clamp-2 min-w-0 wrap-break-word">{expense.detail}</span>
                             <span aria-hidden>·</span>
                           </>
                         )}

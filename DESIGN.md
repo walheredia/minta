@@ -144,7 +144,7 @@ Rules:
 - Rows, not stacked cards: one surface containing the list, rows separated by hairlines, `py-3`, hover `bg-muted/50`.
 - Primary text (description) left, meta (date, currency) muted beneath it, amount right.
 - Below `sm` a row becomes two lines: description + amount on top, date + actions underneath, so descriptions don't collapse to a few characters.
-- The meta line reads: person chip (first name only, full name for screen readers and as `title`), Detail (truncates, no minimum width), date. Dates in the current year drop the year ("28 nov"); older ones keep it ("24 dic 2025").
+- The meta line reads: person chip (first name only, full name for screen readers and as `title`), Detail (no minimum width; wraps to a second line, then truncates, so an imported Merchant name stays readable), date. Below `sm` it runs under the amount too, leaving room only for the row actions. Dates in the current year drop the year ("28 nov"); older ones keep it ("24 dic 2025").
 - Row actions (editar, eliminar) are icon buttons or a `…` menu, visible on hover/focus on fine pointers (`pointer-fine:`) and always visible on touch, with 40px touch targets.
 - Edit happens inline in the row, with the same fields in the same order as the add form; from `sm` they sit on one line when they fit and wrap onto a second line otherwise. The add form lives beside the list on desktop (sticky right column) and above it on mobile.
 - Destructive actions confirm inline or in a dialog; the confirm button uses `variant="destructive"`.
