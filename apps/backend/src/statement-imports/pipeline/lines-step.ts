@@ -11,13 +11,8 @@ import type { Extracted, ImportContext } from './import-context.js';
 type Currency = 'ARS' | 'USD';
 export type CurrencyTotals = Record<Currency, Prisma.Decimal>;
 
-/**
- * Line kinds recorded as Expenses in this step.
- * INSTALLMENT is a charge too, but its Expense dating, Detail and Upcoming
- * Installments belong to the installments step (ticket 05); until then its
- * line is kept without an Expense.
- */
-const EXPENSE_KINDS: ReadonlySet<ExtractedLineKind> = new Set(['PURCHASE', 'TAX', 'INTEREST', 'FEE']);
+/** Line kinds recorded as Expenses: everything that is spending. */
+const EXPENSE_KINDS: ReadonlySet<ExtractedLineKind> = new Set(['PURCHASE', 'INSTALLMENT', 'TAX', 'INTEREST', 'FEE']);
 
 /** Kinds that add to the period's charges for the totals check. */
 const CHARGE_KINDS: ReadonlySet<ExtractedLineKind> = new Set([
@@ -35,17 +30,31 @@ function toDate(isoDate: string): Date {
   return new Date(`${isoDate}T00:00:00.000Z`);
 }
 
+/** The line's installment as n/m, when it is a well-formed installment line. */
+export function installmentOf(line: ExtractedLine): { number: number; count: number } | null {
+  const { kind, installmentNumber: number, installmentCount: count } = line;
+  if (kind !== 'INSTALLMENT' || number == null || count == null) return null;
+  if (number < 1 || count < 1 || number > count) return null;
+  return { number, count };
+}
+
 /**
- * When an Expense happened: the purchase date for purchases; taxes, interest
- * and fees on their own date, or the closing date when the line has none.
+ * When an Expense happened (ADR 0007): the purchase date for purchases and
+ * for a first installment; the closing date, when the Statement bills it,
+ * for later installments; taxes, interest and fees on their own date, or the
+ * closing date when the line has none.
  */
 export function expenseDate(line: ExtractedLine, closingDate: string): Date {
+  const installment = installmentOf(line);
+  if (installment && installment.number > 1) return toDate(closingDate);
   return toDate(line.date ?? closingDate);
 }
 
-/** The automatic Detail: the Merchant as a person would write it. */
+/** The automatic Detail: the Merchant as a person would write it, plus " · cuota n/m". */
 export function expenseDetail(line: ExtractedLine): string {
-  return line.merchantName.trim().slice(0, DETAIL_MAX_LENGTH);
+  const installment = installmentOf(line);
+  const suffix = installment ? ` · cuota ${installment.number}/${installment.count}` : '';
+  return line.merchantName.trim().slice(0, DETAIL_MAX_LENGTH - suffix.length) + suffix;
 }
 
 /** How a new imported Expense is classified. */

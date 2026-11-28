@@ -38,6 +38,8 @@ function anImport(groups: ReviewGroup[], overrides: Partial<StatementImport> = {
   return {
     id: "imp_1",
     status: groups.length > 0 ? "READY_FOR_REVIEW" : "COMPLETED",
+    kind: "PDF",
+    imageCount: 0,
     fileName: "resumen-macro.pdf",
     failureReason: null,
     createdAt: "2026-11-28T12:00:00.000Z",

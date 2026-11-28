@@ -10,6 +10,7 @@ import { extractStatement } from './extract-step.js';
 import { finishImport } from './finish-step.js';
 import type { ImportContext } from './import-context.js';
 import { FAILURE_REASONS, ImportFailure } from './import-failure.js';
+import { reconcileInstallments } from './installments-step.js';
 import { recordLines } from './lines-step.js';
 
 /**
@@ -18,13 +19,16 @@ import { recordLines } from './lines-step.js';
  * its own function in this folder, so later work extends one step:
  *
  * 1–4. Quota, grouping, duplicate file, password: at upload time, before an
- *      import starts (statement-imports.service.ts; tickets 03, 08, 09, 10).
+ *      import starts (statement-imports.service.ts; tickets 03, 08, 09; the
+ *      quota lives in ../import-quota.ts).
+ * On startup, imports a restart cut short become FAILED: interrupted-imports.ts.
  * 5.   Extraction ............................ extract-step.ts
  * 6.   Duplicate Statement ................... (ticket 03)
  * 7.   Cards and Cardholders ................. cards-step.ts
- * 8.   Lines into Expenses ................... lines-step.ts (installments: ticket 05; rules/review: ticket 04)
- * 9.   Missing installments .................. (ticket 05)
- * 10.  Future installments ................... (ticket 05)
+ * 8.   Lines into Expenses ................... lines-step.ts (rules/review: ticket 04)
+ *      Installment reconciliation ............ installments-step.ts
+ * 9.   Missing installments .................. installments-step.ts
+ * 10.  Future installments ................... installments-step.ts
  * 11.  Duplicates and totals check ........... (tickets 07, 03)
  * 12.  Finish ................................ finish-step.ts
  *
@@ -60,6 +64,7 @@ export class StatementImportPipeline implements OnApplicationShutdown {
         async (tx) => {
           const cards = await upsertCards(tx, context, extracted.extraction);
           const charges = await recordLines(tx, context, extracted, cards);
+          await reconcileInstallments(tx, context, extracted.extraction, cards);
           await finishImport(tx, context, extracted.extraction, cards, charges);
         },
         { timeout: 30_000 },

@@ -189,6 +189,7 @@ describe('StatementImportsController (e2e)', () => {
           { id: expect.any(String), label: 'Visa Gold', lastFour: '1234', cardholderName: 'Ana Perez', additional: false },
         ],
         cardholders: [{ id: expect.any(String), name: 'Ana Perez' }],
+        upcomingInstallments: [],
       });
     });
 

@@ -16,12 +16,12 @@ import { reviewImportSchema, type ReviewImportDto } from './review/review-import
 import { StatementImportReviewService } from './review/statement-import-review.service.js';
 import { AuthGuard } from '../auth/auth.guard.js';
 import type { RequestWithUser } from '../auth/auth.guard.js';
+import { StatementImportsService } from './statement-imports.service.js';
 import {
-  MAX_FILE_BYTES,
   MAX_FILES_PER_UPLOAD,
-  StatementImportsService,
+  MAX_PDF_BYTES,
   type UploadedStatementFile,
-} from './statement-imports.service.js';
+} from './upload-groups.js';
 
 @Controller('statement-imports')
 @UseGuards(AuthGuard)
@@ -35,10 +35,11 @@ export class StatementImportsController {
   @Post()
   @HttpCode(202)
   @UseInterceptors(
-    FilesInterceptor('files', MAX_FILES_PER_UPLOAD, {
-      // Slightly above the business limit, so oversize files get the
-      // service's 400 with a readable message instead of Multer's 413.
-      limits: { fileSize: MAX_FILE_BYTES + 1 },
+    // One file and one byte above the business limits, so too many or
+    // oversize files get the service's 400 with a readable message instead
+    // of Multer's generic one.
+    FilesInterceptor('files', MAX_FILES_PER_UPLOAD + 1, {
+      limits: { fileSize: MAX_PDF_BYTES + 1 },
     }),
   )
   create(@UploadedFiles() files: UploadedStatementFile[] | undefined, @Req() request: RequestWithUser) {
@@ -50,6 +51,11 @@ export class StatementImportsController {
     return active === 'true'
       ? this.statementImports.findActive(request.user!.id)
       : this.statementImports.findRecent(request.user!.id);
+  }
+
+  @Get('quota')
+  quota(@Req() request: RequestWithUser) {
+    return this.statementImports.quotaUsage(request.user!.id);
   }
 
   @Get(':id')
@@ -65,6 +71,11 @@ export class StatementImportsController {
     @Req() request: RequestWithUser,
   ) {
     return this.reviews.review(request.user!.id, id, dto);
+  }
+
+  @Post(':id/retry')
+  retry(@Param('id') id: string, @Req() request: RequestWithUser) {
+    return this.statementImports.retry(request.user!.id, id);
   }
 
   @Post(':id/dismiss')

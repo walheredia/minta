@@ -11,6 +11,10 @@ export type StatementImportStatus =
 export interface StatementImport {
   id: string
   status: StatementImportStatus
+  /** A PDF, or the screenshots uploaded together. */
+  kind: "PDF" | "IMAGES"
+  imageCount: number
+  /** The PDF's name, or the first screenshot's. */
   fileName: string
   failureReason: string | null
   createdAt: string
@@ -68,6 +72,35 @@ export function reviewPath(statementImportId: string): string {
   return `/gastos/importaciones/${statementImportId}`
 }
 
+// The API also sends `statement.upcomingInstallmentTotals`
+// (UpcomingInstallmentMonthTotal[] | null) and `created.upcomingInstallments`
+// (UpcomingInstallment[]); add them to StatementImport when a screen shows them.
+
+/** One month of a Statement's "cuotas a vencer" section, as declared. */
+export interface UpcomingInstallmentMonthTotal {
+  /** "YYYY-MM" */
+  month: string
+  ARS: string | null
+  USD: string | null
+  /** True when the figure groups this month and every later one. */
+  includesLaterMonths: boolean
+}
+
+/** A future installment not billed yet ("Cuota pendiente"), from `GET /api/upcoming-installments`. */
+export interface UpcomingInstallment {
+  id: string
+  cardAccountId: string
+  merchantName: string
+  purchaseDate: string
+  number: number
+  count: number
+  amount: string
+  currency: Currency
+  /** "YYYY-MM" */
+  expectedBillingMonth: string
+  status: "PENDING" | "MISSING" | "DISMISSED" | "BILLED"
+}
+
 /** Status cards poll the active imports this often while one is being read. */
 export const STATUS_POLL_INTERVAL_MS = 3000
 
@@ -75,6 +108,14 @@ export const STATUS_POLL_INTERVAL_MS = 3000
 export function dayAndMonth(isoDate: string): string {
   const [, month, day] = isoDate.split("-")
   return `${Number(day)}/${month}`
+}
+
+/** What the import reads: the PDF's name, or "3 capturas" for screenshots. */
+export function importSourceLabel(statementImport: Pick<StatementImport, "kind" | "imageCount" | "fileName">): string {
+  if (statementImport.kind === "IMAGES" && statementImport.imageCount > 1) {
+    return `${statementImport.imageCount} capturas`
+  }
+  return statementImport.fileName
 }
 
 function expensesLabel(count: number): string {
@@ -123,6 +164,50 @@ export function importNews(statementImport: StatementImport): string[] {
   }
 
   return news
+}
+
+/** The Household's monthly import quota, from `GET /api/statement-imports/quota`. */
+export interface ImportQuota {
+  pdf: { used: number; limit: number }
+  images: { used: number; limit: number }
+  /** "YYYY-MM-DD", the 1st of next month. */
+  resetsOn: string
+}
+
+/** The quota line warns once this few PDF imports remain. */
+const PDF_WARNING_AT = 2
+/** ...or once fewer screenshots remain than one upload can carry (5 files). */
+const IMAGES_WARNING_AT = 5
+
+function pdfLeftPhrase(remaining: number): string {
+  if (remaining === 0) return "no te quedan importaciones de PDF"
+  return remaining === 1 ? "te queda 1 importación de PDF" : `te quedan ${remaining} importaciones de PDF`
+}
+
+function imagesLeftPhrase(remaining: number): string {
+  if (remaining === 0) return "no te quedan capturas"
+  return remaining === 1 ? "te queda 1 captura" : `te quedan ${remaining} capturas`
+}
+
+/**
+ * The muted line under "Importar resumen": nothing while plenty remain, what
+ * is left of the PDF and screenshot quotas near either limit, and when it
+ * renews once both are spent. `exhausted` (both spent) disables the picker,
+ * which takes PDFs and screenshots.
+ */
+export function quotaNotice(quota: ImportQuota): { message: string; exhausted: boolean } | null {
+  const pdfLeft = Math.max(0, quota.pdf.limit - quota.pdf.used)
+  const imagesLeft = Math.max(0, quota.images.limit - quota.images.used)
+  if (pdfLeft === 0 && imagesLeft === 0) {
+    return { message: `Llegaste al límite de este mes. Se renueva el ${dayAndMonth(quota.resetsOn)}.`, exhausted: true }
+  }
+  const phrases = [
+    ...(pdfLeft <= PDF_WARNING_AT ? [pdfLeftPhrase(pdfLeft)] : []),
+    ...(imagesLeft <= IMAGES_WARNING_AT ? [imagesLeftPhrase(imagesLeft)] : []),
+  ]
+  if (phrases.length === 0) return null
+  const sentence = `${phrases.join(" y ")} este mes`
+  return { message: sentence.charAt(0).toUpperCase() + sentence.slice(1), exhausted: false }
 }
 
 export function isFinished(statementImport: StatementImport): boolean {

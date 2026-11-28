@@ -173,8 +173,11 @@ enum StatementLineKind {
 
 enum UpcomingInstallmentStatus {
   PENDING
+  // Expected on an imported Statement that didn't bill it ("No apareció").
   MISSING
   DISMISSED
+  // Billed by a later Statement: it became that Statement's Expense.
+  BILLED
 }
 
 // The person a Card belongs to. Not necessarily a User: a spouse without a
@@ -313,6 +316,7 @@ model StatementImport {
   createdCards                 Card[]                @relation("CardCreatedBy")
   createdUpcomingInstallments  UpcomingInstallment[] @relation("UpcomingCreatedBy")
   consumedUpcomingInstallments UpcomingInstallment[] @relation("UpcomingConsumedBy")
+  missedUpcomingInstallments   UpcomingInstallment[] @relation("UpcomingMarkedMissingBy")
 
   @@index([householdId, status])
   @@index([householdId, fileHash])
@@ -349,30 +353,35 @@ model StatementLine {
 // An installment not billed yet (ADR 0007): never an Expense, reconciled
 // when the Statement that bills it is imported.
 model UpcomingInstallment {
-  id                          String                    @id @default(cuid())
-  householdId                 String
-  cardAccountId               String
-  merchantKey                 String?                   @db.VarChar(120)
-  merchantName                String                    @db.VarChar(120)
-  purchaseDate                DateTime                  @db.Date
-  number                      Int
-  count                       Int
-  amount                      Decimal                   @db.Decimal(12, 2)
-  currency                    Currency
+  id                               String                    @id @default(cuid())
+  householdId                      String
+  cardAccountId                    String
+  merchantKey                      String?                   @db.VarChar(120)
+  merchantName                     String                    @db.VarChar(120)
+  purchaseDate                     DateTime                  @db.Date
+  number                           Int
+  count                            Int
+  amount                           Decimal                   @db.Decimal(12, 2)
+  currency                         Currency
   // First day of the month whose Statement is expected to bill it.
-  expectedBillingMonth        DateTime                  @db.Date
-  status                      UpcomingInstallmentStatus @default(PENDING)
-  sourceStatementImportId     String
-  consumedByStatementImportId String?
-  createdAt                   DateTime                  @default(now())
-  updatedAt                   DateTime                  @updatedAt
+  expectedBillingMonth             DateTime                  @db.Date
+  status                           UpcomingInstallmentStatus @default(PENDING)
+  sourceStatementImportId          String
+  consumedByStatementImportId      String?
+  // The import whose Statement should have billed it and didn't, so undoing
+  // that import can make it PENDING again.
+  markedMissingByStatementImportId String?
+  createdAt                        DateTime                  @default(now())
+  updatedAt                        DateTime                  @updatedAt
 
-  household        Household        @relation(fields: [householdId], references: [id])
-  cardAccount      CardAccount      @relation(fields: [cardAccountId], references: [id])
-  sourceImport     StatementImport  @relation("UpcomingCreatedBy", fields: [sourceStatementImportId], references: [id])
-  consumedByImport StatementImport? @relation("UpcomingConsumedBy", fields: [consumedByStatementImportId], references: [id])
+  household             Household        @relation(fields: [householdId], references: [id])
+  cardAccount           CardAccount      @relation(fields: [cardAccountId], references: [id])
+  sourceImport          StatementImport  @relation("UpcomingCreatedBy", fields: [sourceStatementImportId], references: [id])
+  consumedByImport      StatementImport? @relation("UpcomingConsumedBy", fields: [consumedByStatementImportId], references: [id])
+  markedMissingByImport StatementImport? @relation("UpcomingMarkedMissingBy", fields: [markedMissingByStatementImportId], references: [id])
 
   @@index([cardAccountId, status, expectedBillingMonth])
+  @@index([cardAccountId, merchantKey, purchaseDate])
   @@index([householdId, status])
 }
 

@@ -164,12 +164,23 @@ Used for work that runs in the background while the User keeps using the screen 
 - **Placement**: close to the control that started the job and above the data it will change. On Gastos: right under the page header on mobile (before the add form), at the head of the list column on desktop. One card per active job, stacked with `gap-2`, newest first. Nothing is rendered when there are no active jobs.
 - **Anatomy**: a single compact row on a `bg-card` surface with a hairline ring (`rounded-xl`, `px-4 py-3`). A `size-4` state icon on the left, a one-line `text-sm font-medium` headline (truncated, so keep it short and put variable text like file names in the details), and `text-xs text-muted-foreground` details beneath it. Only an icon-only dismiss (`X`, with `aria-label`) sits on the right; a text action (`variant="outline"`) goes under the details, so it never squeezes the text at 390px. 40px touch targets that shrink on fine pointers.
 - **States**: each is told by icon **and** text, never color alone.
-  - *Running*: `LoaderCircle` spinning in `text-primary` (`motion-reduce:` static), a present-tense headline ("Leyendo tu resumen…") and what it works on (the file name). No actions. `role="status"`.
+  - *Running*: `LoaderCircle` spinning in `text-primary` (`motion-reduce:` static), a present-tense headline ("Leyendo tu resumen…") and what it works on (the file name, or "3 capturas" for screenshots read together). No actions. `role="status"`.
   - *Done*: `CircleCheck` in `text-primary`, the result as the headline ("Visa Galicia · cierre 28/11 · 23 gastos") and what else happened beneath, one line each ("Nuevo: …"). Dismissable. `role="status"`.
   - *Failed*: `CircleAlert` in `text-destructive`, "No pudimos importar el resumen", then the file name, the reason in plain words, and the way out ("Reintentar"). Dismissable. `role="alert"`.
   - Lists in the details don't repeat themselves: summarize ("Visa BBVA (2 tarjetas)") instead of listing labels that read the same.
+- **Usage limits**: a limit on starting jobs shows as one muted `text-xs` line under the control that starts them, only when it matters (2 or fewer left: "Te quedan 2 importaciones de PDF este mes"). At the limit the line says when it renews ("Llegaste al límite de este mes. Se renueva el 1/12.") and the control is disabled; the same words are never repeated in an error block.
 - **Updates**: the client polls while a job runs (about every 3 s) and stops when none does. When a job finishes and changed data, the affected view reloads in place, without skeletons.
 - **Entering**: `animate-in fade-in slide-in-from-bottom-2`, 200ms.
+
+### File drop zone
+
+Used where a screen takes files (e.g. Statements on Gastos). The whole page is the target, so there is no permanent drop box taking up room.
+
+- **Trigger**: dragging *files* anywhere over the screen. Drags without files (selected text, links) do nothing. The overlay goes away when the drag leaves the window, on drop, or on Esc.
+- **Overlay**: fixed over the whole viewport on `bg-background/80` with `backdrop-blur-sm`, inset `p-4` (`sm:p-6`). Inside, one area with a dashed `border-2 border-primary` on a faint `bg-primary/5`, `rounded-2xl`, centered content: a `size-8` `FileUp` icon in `text-primary` (no circle behind it), the action as a `text-lg font-semibold` headline ("Soltá el resumen para importarlo") and what it takes in `text-sm text-muted-foreground` ("PDF o capturas · hasta 5 archivos"). `fade-in` 150ms, `motion-reduce:` static. `role="status"`.
+- **Validation**: files are checked before anything uploads (count, type, size). A refused drop shows the same inline `role="alert"` error as the picker, under the page header, naming the file and the way out, and starts nothing.
+- **Picker parity**: the screen's import button opens a picker that accepts the same files (`multiple`). On touch screens the button is the only path; the drop zone needs no mobile layout.
+- Conversions the server can't take (HEIC photos) happen in the browser before upload; the button reads "Subiendo…" meanwhile.
 
 ### States (every data view must design all of them)
 
