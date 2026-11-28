@@ -12,12 +12,17 @@ const reviewGroupSchema = z.object({
     .default([]),
 });
 
-/**
- * `POST /api/statement-imports/:id/review`. Ticket 07 adds `duplicates`
- * (`[{ importedExpenseId, manualExpenseId, keep }]`) beside `groups`.
- */
+const duplicateDecisionSchema = z.object({
+  importedExpenseId: z.string().min(1),
+  manualExpenseId: z.string().min(1),
+  /** IMPORTED deletes the hand-entered Expense; BOTH keeps the two. */
+  keep: z.enum(['IMPORTED', 'BOTH']),
+});
+
+/** `POST /api/statement-imports/:id/review`. */
 export const reviewImportSchema = z.object({
   groups: z.array(reviewGroupSchema).max(500).default([]),
+  duplicates: z.array(duplicateDecisionSchema).max(500).default([]),
 });
 
 export type ReviewImportDto = z.infer<typeof reviewImportSchema>;

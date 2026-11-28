@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '../generated/prisma/client.js';
 import { ExpenseCategoriesService } from '../expense-categories/expense-categories.service.js';
+import { displayName } from '../households/display-name.js';
 import { householdIdOf } from '../households/household-of.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { rememberMerchantRule } from '../statement-imports/review/merchant-rules.js';
@@ -21,15 +22,6 @@ const expenseWithRelations = {
 } satisfies Prisma.ExpenseDefaultArgs;
 
 type ExpenseWithRelations = Prisma.ExpenseGetPayload<typeof expenseWithRelations>;
-
-/**
- * How a User is named on an Expense. Users don't give a name when they sign
- * up, so fall back to the local part of their email.
- */
-function displayName(user: { name: string | null; email: string }): string {
-  const name = user.name?.trim();
-  return name ? name : user.email.split('@')[0];
-}
 
 /**
  * API shape of an Expense: the category, the recorder and, for imported
@@ -211,6 +203,17 @@ export class ExpensesService {
   async remove(userId: string, id: string) {
     await this.findInHouseholdOrThrow(userId, id);
 
-    await this.prisma.expense.delete({ where: { id } });
+    // Deleting either side of a possible duplicate drops the pair, which may
+    // leave its import with nothing to review.
+    await this.prisma.$transaction(async (tx) => {
+      const duplicates = await tx.possibleDuplicate.findMany({
+        where: { OR: [{ manualExpenseId: id }, { importedExpenseId: id }] },
+        select: { statementImportId: true },
+      });
+      await tx.expense.delete({ where: { id } });
+      for (const statementImportId of new Set(duplicates.map((duplicate) => duplicate.statementImportId))) {
+        await completeIfReviewed(tx, statementImportId);
+      }
+    });
   }
 }

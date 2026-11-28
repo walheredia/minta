@@ -132,13 +132,15 @@ model Expense {
   // An imported Expense classified by an unsure guess, waiting for the User's review.
   pendingReview     Boolean @default(false)
 
-  user              User                      @relation(fields: [userId], references: [id])
-  household         Household                 @relation(fields: [householdId], references: [id])
-  systemCategory    SystemExpenseCategory?    @relation(fields: [systemCategoryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  householdCategory HouseholdExpenseCategory? @relation(fields: [householdCategoryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  statementImport   StatementImport?          @relation(fields: [statementImportId], references: [id])
-  cardholder        Cardholder?               @relation(fields: [cardholderId], references: [id])
-  statementLine     StatementLine?
+  user                 User                      @relation(fields: [userId], references: [id])
+  household            Household                 @relation(fields: [householdId], references: [id])
+  systemCategory       SystemExpenseCategory?    @relation(fields: [systemCategoryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  householdCategory    HouseholdExpenseCategory? @relation(fields: [householdCategoryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  statementImport      StatementImport?          @relation(fields: [statementImportId], references: [id])
+  cardholder           Cardholder?               @relation(fields: [cardholderId], references: [id])
+  statementLine        StatementLine?
+  duplicatesAsImported PossibleDuplicate[]       @relation("PossibleDuplicateImported")
+  duplicatesAsManual   PossibleDuplicate[]       @relation("PossibleDuplicateManual")
 
   @@index([userId, occurredAt])
   @@index([householdId, occurredAt])
@@ -317,6 +319,7 @@ model StatementImport {
   createdUpcomingInstallments  UpcomingInstallment[] @relation("UpcomingCreatedBy")
   consumedUpcomingInstallments UpcomingInstallment[] @relation("UpcomingConsumedBy")
   missedUpcomingInstallments   UpcomingInstallment[] @relation("UpcomingMarkedMissingBy")
+  possibleDuplicates           PossibleDuplicate[]
 
   @@index([householdId, status])
   @@index([householdId, fileHash])
@@ -406,4 +409,23 @@ model MerchantRule {
   updatedBy         User                      @relation(fields: [updatedByUserId], references: [id])
 
   @@unique([householdId, merchantKey])
+}
+
+// An imported Expense that may repeat one entered by hand (same amount and
+// Currency, dated within 3 days), waiting for the User to keep the imported
+// one or both. Resolving it deletes the row; deleting either Expense too.
+model PossibleDuplicate {
+  id                String   @id @default(cuid())
+  statementImportId String
+  importedExpenseId String
+  manualExpenseId   String
+  createdAt         DateTime @default(now())
+
+  statementImport StatementImport @relation(fields: [statementImportId], references: [id], onDelete: Cascade)
+  importedExpense Expense         @relation("PossibleDuplicateImported", fields: [importedExpenseId], references: [id], onDelete: Cascade)
+  manualExpense   Expense         @relation("PossibleDuplicateManual", fields: [manualExpenseId], references: [id], onDelete: Cascade)
+
+  @@unique([importedExpenseId, manualExpenseId])
+  @@index([statementImportId])
+  @@index([manualExpenseId])
 }
