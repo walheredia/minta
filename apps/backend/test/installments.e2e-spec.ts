@@ -9,7 +9,6 @@ import { syncSystemCategories } from './../src/expense-categories/system-categor
 import { STATEMENT_EXTRACTOR } from './../src/statement-imports/extractor/statement-extractor.js';
 import { FakeStatementExtractor } from './../src/statement-imports/extractor/fake-statement-extractor.js';
 import { fixturePdf } from './../src/statement-imports/extractor/fixtures/fixture-pdf.js';
-import { undoInstallments } from './../src/statement-imports/pipeline/installments-step.js';
 import { deleteTestUsers } from './cleanup.js';
 
 type Agent = ReturnType<typeof request.agent>;
@@ -223,16 +222,13 @@ describe('Installments (e2e)', () => {
       ]);
     });
 
-    // DELETE /api/statement-imports/:id is ticket 03's; it calls
-    // `undoInstallments` in its transaction. Until both land together this
-    // drives that hook directly. Switch to the endpoint when it exists.
     it('undoing it restores the Upcoming Installments it billed or flagged, and deletes those it created', async () => {
       const agent = await registerAndLogin();
       await importStatement(agent, OCTOBER);
       const afterOctober = await upcomingOf(agent);
       const november = await importStatement(agent, NOVEMBER);
 
-      await prisma.$transaction((tx) => undoInstallments(tx, november.id as string));
+      await agent.delete(`/api/statement-imports/${november.id}`).expect(204);
 
       expect(await upcomingOf(agent)).toEqual(afterOctober);
     });

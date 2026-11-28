@@ -60,6 +60,7 @@ Neutrals are **tinted toward the brand hue (~165, mint)** with very low chroma. 
 | `primary` | Brand mint. Primary actions, active nav, focus ring, links. |
 | `gold` | Accent for savings / positive highlights. Use at most once per screen. |
 | `destructive` | Errors and destructive actions only. |
+| `warning` | Something finished but needs a look (e.g. a Statement whose lines don't add up). Icons only, always beside text that says it; body text stays `foreground`. |
 | `chart-1…5` | Data viz series, mint-led and distinguishable in both themes. |
 
 Utilities defined in `globals.css`:
@@ -168,6 +169,8 @@ Used for work that runs in the background while the User keeps using the screen 
   - *Done*: `CircleCheck` in `text-primary`, the result as the headline ("Visa Galicia · cierre 28/11 · 23 gastos") and what else happened beneath, one line each ("Nuevo: …"). Dismissable. `role="status"`.
   - *Waiting for the User*: `LockKeyhole` in `text-primary`, a headline that says what's missing ("Tu PDF tiene contraseña"), the file name, then the input it needs inline (a labelled `h-10` field with the primary action beside it, "Abrir"). An error stays inline under the field (`CircleAlert`, `text-destructive`, `role="alert"`, field `aria-invalid`) and the field is cleared. Not dismissable. No live-region role on the card: it holds a form.
   - *Failed*: `CircleAlert` in `text-destructive`, "No pudimos importar el resumen", then the file name, the reason in plain words, and the way out ("Reintentar"). Dismissable. `role="alert"`.
+  - *Done, needs a look*: like *Done*, but `TriangleAlert` in `text-warning` and, in `text-foreground` under the details, what's off and by how much ("Lo que leímos no suma lo mismo que el resumen." / "Faltan $ 1.000,00 y US$ 0,01."). `role="status"`.
+  - *Undo*: a finished job that changed data offers "Deshacer" as a ghost text action in `text-destructive` under the details. It opens an alert dialog that says what goes and what stays, with "Cancelar" and a `variant="destructive"` "Sí, deshacer". While it runs, the button reads "Deshaciendo…". A failure shows inline in the dialog (`role="alert"`) and keeps it open.
   - Lists in the details don't repeat themselves: summarize ("Visa BBVA (2 tarjetas)") instead of listing labels that read the same.
 - **Usage limits**: a limit on starting jobs shows as one muted `text-xs` line under the control that starts them, only when it matters (2 or fewer left: "Te quedan 2 importaciones de PDF este mes"). At the limit the line says when it renews ("Llegaste al límite de este mes. Se renueva el 1/12.") and the control is disabled; the same words are never repeated in an error block.
 - **Updates**: the client polls while a job runs (about every 3 s) and stops when none does. When a job finishes and changed data, the affected view reloads in place, without skeletons.

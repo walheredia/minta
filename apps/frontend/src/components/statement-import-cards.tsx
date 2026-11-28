@@ -1,16 +1,19 @@
 "use client"
 
-import { CircleAlert, CircleCheck, ListChecks, LoaderCircle, LockKeyhole, X } from "lucide-react"
+import { CircleAlert, CircleCheck, ListChecks, LoaderCircle, LockKeyhole, TriangleAlert, X } from "lucide-react"
 import Link from "next/link"
 import type { ReactNode } from "react"
 import { cn } from "cn"
 import { StatementImportPasswordForm } from "@/components/statement-import-password-form"
 import { Button, buttonVariants } from "@/components/ui/button"
+import { UndoImportDialog } from "@/components/undo-import-dialog"
 import {
+  canBeUndone,
   importHeadline,
   importNews,
   importSourceLabel,
   reviewPath,
+  totalsDifference,
   type StatementImport,
 } from "@/lib/statement-imports"
 
@@ -21,6 +24,8 @@ interface StatementImportCardsProps {
   onDismiss: (id: string) => void
   /** Re-opens the file picker: the original file is never kept (ADR 0008). */
   onRetry: () => void
+  /** Undoes an import; resolves to an error message, or null when it worked. */
+  onUndo: (id: string) => Promise<string | null>
   /** Sends an encrypted PDF's password; resolves to the error to show, or null. */
   onSubmitPassword: (id: string, password: string) => Promise<string | null>
 }
@@ -70,7 +75,7 @@ function DismissButton({ label, onClick }: { label: string; onClick: () => void 
   )
 }
 
-function ImportCard({ statementImport, onDismiss, onRetry, onSubmitPassword }: { statementImport: StatementImport } & Omit<StatementImportCardsProps, "imports" | "className">) {
+function ImportCard({ statementImport, onDismiss, onRetry, onUndo, onSubmitPassword }: { statementImport: StatementImport } & Omit<StatementImportCardsProps, "imports" | "className">) {
   const { id, status } = statementImport
   const source = importSourceLabel(statementImport)
 
@@ -151,22 +156,54 @@ function ImportCard({ statementImport, onDismiss, onRetry, onSubmitPassword }: {
     )
   }
 
-  // COMPLETED (passwords arrive with their own ticket).
+  // COMPLETED (passwords arrive with their own ticket). When the lines don't
+  // add up to the Statement, say by how much: a line may be missing.
+  const difference = totalsDifference(statementImport)
   return (
     <StatusRow
       role="status"
-      icon={<CircleCheck aria-hidden className="size-4 text-primary" />}
+      icon={
+        difference ? (
+          <TriangleAlert aria-hidden className="size-4 text-warning" />
+        ) : (
+          <CircleCheck aria-hidden className="size-4 text-primary" />
+        )
+      }
       title={headline}
-      meta={importNews(statementImport).map((line) => (
-        <p key={line}>{line}</p>
-      ))}
+      meta={
+        <>
+          {importNews(statementImport).map((line) => (
+            <p key={line}>{line}</p>
+          ))}
+          {difference && (
+            <div className="mt-1 text-foreground">
+              <p>Lo que leímos no suma lo mismo que el resumen.</p>
+              <p className="tabular-nums">{difference}</p>
+            </div>
+          )}
+          {canBeUndone(statementImport) && (
+            <UndoImportDialog
+              className="mt-1"
+              expenseCount={statementImport.summary?.expenseCount ?? 0}
+              onUndo={() => onUndo(id)}
+            />
+          )}
+        </>
+      }
       actions={<DismissButton label={headline} onClick={() => onDismiss(id)} />}
     />
   )
 }
 
 /** Status cards for the Household's active Statement Imports, newest first. */
-export function StatementImportCards({ imports, onDismiss, onRetry, onSubmitPassword, className }: StatementImportCardsProps) {
+export function StatementImportCards({
+  imports,
+  onDismiss,
+  onRetry,
+  onUndo,
+  onSubmitPassword,
+  className,
+}: StatementImportCardsProps) {
   if (imports.length === 0) return null
 
   return (
@@ -177,6 +214,7 @@ export function StatementImportCards({ imports, onDismiss, onRetry, onSubmitPass
           statementImport={statementImport}
           onDismiss={onDismiss}
           onRetry={onRetry}
+          onUndo={onUndo}
           onSubmitPassword={onSubmitPassword}
         />
       ))}

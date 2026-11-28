@@ -1,5 +1,6 @@
 import { Prisma } from '../generated/prisma/client.js';
 import { reviewExpenseSelect, reviewGroupsOf } from './review/review-groups.js';
+import { totalsCheckOf } from './totals-check.js';
 import { toUpcomingInstallmentResponse, upcomingInstallmentOrder } from './upcoming-installment-response.js';
 
 const orderOfCreation = [{ createdAt: 'asc' as const }, { id: 'asc' as const }];
@@ -97,6 +98,8 @@ export function toStatementImportResponse(statementImport: StatementImportWithRe
     // Pending Review Expenses grouped by Merchant (ticket 04). Ticket 07 adds
     // `duplicates` beside `groups`.
     review: { groups: reviewGroupsOf(statementImport.expenses) },
+    totalsCheck: extracted ? totalsCheckOf(statementImport) : null,
+    undoneAt: statementImport.undoneAt,
     created: {
       cardAccounts: statementImport.createdCardAccounts.map((account) => ({
         id: account.id,
