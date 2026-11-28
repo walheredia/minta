@@ -202,9 +202,51 @@ describe('Statement Import safety nets (e2e)', () => {
       expect(fromAnotherFile.status).toBe('FAILED');
     });
 
-    // Merchant Rules (ticket 04) and Upcoming Installments (ticket 05) have no
-    // API to create them yet, so these two tests seed them in the database as
-    // imports would leave them and read them back there.
+    it('keeps the Merchant Rules its review taught, so the next Statement still uses them', async () => {
+      const agent = await registerAndLogin(email);
+      const result = await importStatement(agent, 'review-visa-macro-2026-11');
+      const mercadoLibre = (result.review.groups as { merchantKey: string; merchantName: string }[]).find(
+        (group) => group.merchantName === 'MercadoLibre',
+      )!;
+      const electronica = await prisma.systemExpenseCategory.findFirstOrThrow({ where: { name: 'Electrónica' } });
+      await agent
+        .post(`/api/statement-imports/${result.id}/review`)
+        .send({
+          groups: [
+            {
+              merchantKey: mercadoLibre.merchantKey,
+              category: { source: 'SYSTEM', id: electronica.id },
+              remember: true,
+              overrides: [],
+            },
+          ],
+        })
+        .expect(200);
+
+      await agent.delete(`/api/statement-imports/${result.id}`).expect(204);
+
+      const expenses = await agent.get('/api/expenses').expect(200);
+      expect(expenses.body).toHaveLength(0);
+      const next = await importStatement(agent, 'review-visa-macro-2026-12');
+      const nextPending = (next.review.groups as { merchantName: string }[]).map((group) => group.merchantName);
+      expect(nextPending).toEqual(['Kiosco El Pato']);
+    });
+
+    it('shows an undone import as undone, with nothing left to review', async () => {
+      const agent = await registerAndLogin(email);
+      const result = await importStatement(agent, 'review-visa-macro-2026-11');
+
+      await agent.delete(`/api/statement-imports/${result.id}`).expect(204);
+
+      const undone = await agent.get(`/api/statement-imports/${result.id}`).expect(200);
+      expect(undone.body.undoneAt).not.toBeNull();
+      expect(undone.body.review.groups).toEqual([]);
+      await agent.post(`/api/statement-imports/${result.id}/review`).send({ groups: [] }).expect(404);
+    });
+
+    // Upcoming Installments (ticket 05) have no API to create them, so these
+    // two tests seed them in the database as imports would leave them and
+    // read them back there.
     async function seedingContext(importId: string) {
       const { householdId, cardAccountId, startedByUserId } = await prisma.statementImport.findUniqueOrThrow({
         where: { id: importId },
@@ -222,19 +264,14 @@ describe('Statement Import safety nets (e2e)', () => {
       return { householdId, startedByUserId, upcoming };
     }
 
-    it('keeps Merchant Rules and drops the Upcoming Installments it created', async () => {
+    it('drops the Upcoming Installments it created', async () => {
       const agent = await registerAndLogin(email);
       const result = await importStatement(agent, 'visa-galicia-2026-11');
-      const { householdId, startedByUserId, upcoming } = await seedingContext(result.id as string);
-      const category = await prisma.systemExpenseCategory.findFirstOrThrow({ where: { name: 'Calzado' } });
-      await prisma.merchantRule.create({
-        data: { householdId, merchantKey: 'ZAPATERIALUIS', systemCategoryId: category.id, updatedByUserId: startedByUserId },
-      });
+      const { householdId, upcoming } = await seedingContext(result.id as string);
       await prisma.upcomingInstallment.create({ data: { ...upcoming, number: 3, sourceStatementImportId: result.id } });
 
       await agent.delete(`/api/statement-imports/${result.id}`).expect(204);
 
-      expect(await prisma.merchantRule.count({ where: { householdId } })).toBe(1);
       expect(await prisma.upcomingInstallment.count({ where: { householdId } })).toBe(0);
     });
 

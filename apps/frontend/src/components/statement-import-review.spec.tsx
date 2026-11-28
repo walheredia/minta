@@ -4,6 +4,12 @@ import { StatementImportReview } from "./statement-import-review"
 import type { ExpenseCategory } from "@/lib/expenses"
 import type { ReviewGroup, StatementImport } from "@/lib/statement-imports"
 
+const push = vi.fn()
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push }),
+}))
+
 function jsonResponse(status: number, body: unknown) {
   return { ok: status >= 200 && status < 300, status, json: async () => body } as Response
 }
@@ -56,6 +62,8 @@ function anImport(groups: ReviewGroup[], overrides: Partial<StatementImport> = {
       refunds: [],
     },
     created: { cardAccounts: [], cards: [], cardholders: [] },
+    totalsCheck: null,
+    undoneAt: null,
     review: { groups },
     ...overrides,
   }
@@ -94,6 +102,7 @@ async function pick(field: HTMLElement, text: string, option: RegExp) {
 describe("StatementImportReview", () => {
   beforeEach(() => {
     vi.stubGlobal("fetch", vi.fn())
+    push.mockClear()
   })
 
   it("shows the Statement with its totals and one group per Merchant, prefilled with the best guess", async () => {
@@ -213,5 +222,93 @@ describe("StatementImportReview", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos guardar la revisión. Probá otra vez.")
     expect(await groupNamed("Kiosco El Pato")).toBeInTheDocument()
+  })
+
+  describe("totals check", () => {
+    it("warns under the header with the difference per Currency when the lines don't add up", async () => {
+      const mismatch = anImport([kiosco], {
+        totalsCheck: {
+          status: "MISMATCH",
+          currencies: [
+            { currency: "ARS", declared: "89500.00", extracted: "88500.00", difference: "1000.00" },
+            { currency: "USD", declared: "2.00", extracted: "1.99", difference: "0.01" },
+          ],
+        },
+      })
+      serve({ "/api/statement-imports/imp_1": () => jsonResponse(200, mismatch) })
+      render(<StatementImportReview statementImportId="imp_1" />)
+
+      const warning = await screen.findByText("Lo que leímos no suma lo mismo que el resumen.")
+      const panel = warning.closest("[role=status]") as HTMLElement
+      expect(within(panel).getByText(/^Faltan /)).toHaveTextContent(/1\.000,00.*0,01/)
+      expect(panel.compareDocumentPosition(screen.getByRole("heading", { name: "Por revisar" }))).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING
+      )
+    })
+
+    it("stays quiet when the lines match the Statement", async () => {
+      const matches = anImport([kiosco], {
+        totalsCheck: {
+          status: "MATCHES",
+          currencies: [{ currency: "ARS", declared: "88500.00", extracted: "88500.00", difference: "0.00" }],
+        },
+      })
+      serve({ "/api/statement-imports/imp_1": () => jsonResponse(200, matches) })
+      render(<StatementImportReview statementImportId="imp_1" />)
+      await groupNamed("Kiosco El Pato")
+
+      expect(screen.queryByText("Lo que leímos no suma lo mismo que el resumen.")).not.toBeInTheDocument()
+    })
+  })
+
+  describe("undoing the import", () => {
+    function deletes() {
+      return vi.mocked(fetch).mock.calls.filter(([url, init]) => url === "/api/statement-imports/imp_1" && init?.method === "DELETE")
+    }
+
+    it("confirms, undoes the import and returns to Gastos", async () => {
+      serve({
+        "/api/statement-imports/imp_1": (init) =>
+          init?.method === "DELETE" ? ({ ok: true, status: 204 } as Response) : jsonResponse(200, anImport([kiosco])),
+      })
+      render(<StatementImportReview statementImportId="imp_1" />)
+      await groupNamed("Kiosco El Pato")
+
+      fireEvent.click(screen.getByRole("button", { name: "Deshacer importación" }))
+      expect(await screen.findByText("¿Deshacer esta importación?")).toBeInTheDocument()
+      expect(screen.getByText(/Se borran los 5 gastos que cargó\./)).toBeInTheDocument()
+      fireEvent.click(screen.getByRole("button", { name: "Sí, deshacer" }))
+
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/gastos"))
+      expect(deletes()).toHaveLength(1)
+    })
+
+    it("stays on the review and says why when undoing fails", async () => {
+      serve({
+        "/api/statement-imports/imp_1": (init) =>
+          init?.method === "DELETE"
+            ? jsonResponse(409, { message: "Esta importación ya se deshizo." })
+            : jsonResponse(200, anImport([kiosco])),
+      })
+      render(<StatementImportReview statementImportId="imp_1" />)
+      await groupNamed("Kiosco El Pato")
+
+      fireEvent.click(screen.getByRole("button", { name: "Deshacer importación" }))
+      fireEvent.click(await screen.findByRole("button", { name: "Sí, deshacer" }))
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("Esta importación ya se deshizo.")
+      expect(push).not.toHaveBeenCalled()
+    })
+
+    it("shows an undone import as undone, with nothing to review or undo", async () => {
+      const undone = anImport([], { undoneAt: "2026-11-28T13:00:00.000Z", summary: null })
+      serve({ "/api/statement-imports/imp_1": () => jsonResponse(200, undone) })
+      render(<StatementImportReview statementImportId="imp_1" />)
+
+      expect(await screen.findByText("Deshiciste esta importación")).toBeInTheDocument()
+      expect(screen.queryByRole("button", { name: "Deshacer importación" })).not.toBeInTheDocument()
+      expect(screen.queryByText("Todo clasificado")).not.toBeInTheDocument()
+      expect(screen.getByRole("link", { name: "Volver a Gastos" })).toHaveAttribute("href", "/gastos")
+    })
   })
 })

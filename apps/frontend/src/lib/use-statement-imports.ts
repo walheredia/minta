@@ -55,6 +55,19 @@ async function errorMessageOf(response: Response, fallback = UPLOAD_FAILED_MESSA
   }
 }
 
+/**
+ * `DELETE /api/statement-imports/:id`: undoes a whole import. Resolves to the
+ * reason when it couldn't be undone, or null when it worked.
+ */
+export async function requestUndoImport(id: string): Promise<string | null> {
+  try {
+    const response = await apiFetch(`/api/statement-imports/${id}`, { method: "DELETE" })
+    return response.ok ? null : await errorMessageOf(response, UNDO_FAILED_MESSAGE)
+  } catch {
+    return OFFLINE_MESSAGE
+  }
+}
+
 interface UseStatementImportsOptions {
   /** Called when an import finishes recording Expenses, to reload them. */
   onImported: () => void
@@ -206,12 +219,8 @@ export function useStatementImports({
    * reason when it couldn't be undone, for the confirmation dialog.
    */
   async function undo(id: string): Promise<string | null> {
-    try {
-      const response = await apiFetch(`/api/statement-imports/${id}`, { method: "DELETE" })
-      if (!response.ok) return await errorMessageOf(response, UNDO_FAILED_MESSAGE)
-    } catch {
-      return OFFLINE_MESSAGE
-    }
+    const failure = await requestUndoImport(id)
+    if (failure) return failure
     setImports((previous) => previous.filter((item) => item.id !== id))
     onImportedRef.current()
     return null

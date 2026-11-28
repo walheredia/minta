@@ -20,6 +20,8 @@ interface UndoImportDialogProps {
   expenseCount: number
   /** Undoes the import; resolves to an error message, or null when it worked. */
   onUndo: () => Promise<string | null>
+  /** The trigger's text. */
+  label?: string
   className?: string
 }
 
@@ -32,7 +34,7 @@ function expensesGo(count: number): string {
  * an alert dialog (DESIGN.md, "Async job status card"). The import's
  * Expenses go; its Card Accounts stay, and the Statement can be imported again.
  */
-export function UndoImportDialog({ expenseCount, onUndo, className }: UndoImportDialogProps) {
+export function UndoImportDialog({ expenseCount, onUndo, label = "Deshacer", className }: UndoImportDialogProps) {
   const [open, setOpen] = useState(false)
   const [undoing, setUndoing] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -70,7 +72,7 @@ export function UndoImportDialog({ expenseCount, onUndo, className }: UndoImport
           />
         }
       >
-        Deshacer
+        {label}
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
