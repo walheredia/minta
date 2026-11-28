@@ -15,5 +15,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/gastos/:path*"],
+  matcher: ["/gastos/:path*", "/tarjetas/:path*"],
 }

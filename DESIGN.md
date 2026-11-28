@@ -127,6 +127,7 @@ Rules:
 ### App shell (authenticated area)
 
 - Top bar: wordmark left, primary navigation, user/session actions right (theme toggle, cerrar sesión). Sticky, `backdrop-blur`, hairline bottom border.
+- Sections (Gastos, Tarjetas) sit beside the wordmark from `sm`; below it they move to a second row of the same bar. The current one is `bg-muted text-foreground` with `aria-current="page"`, the rest `text-muted-foreground`.
 - Page header inside content: title + one-line context + primary action aligned right (stacks on mobile).
 
 ### Money
