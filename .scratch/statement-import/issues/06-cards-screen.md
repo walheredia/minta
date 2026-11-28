@@ -4,12 +4,12 @@
 
 **Blocked by:** 05
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] GET /api/card-accounts with Cards, Cardholders, recent Statements and commitment per Currency (per account and overall), Household-scoped
-- [ ] PATCH alias, PATCH Cardholder name and userId (only Users of the same Household); dismiss an Upcoming Installment
-- [ ] Commitment per Currency = the latest Statement's declared "cuotas a vencer" figure for the next month; when none is declared, the sum of PENDING Upcoming Installments expected that month; when both exist and differ, the screen notes it; never summed across currencies
-- [ ] Another Household's Card Account or Cardholder is a 404
-- [ ] Component tests: commitment tiles, alias edit, dismissal, empty state
-- [ ] Follows DESIGN.md (App shell, Money (stat tiles), Lists of records); all states designed: loading, empty, error, success
-- [ ] Passes the ui-design visual loop at 390px and 1440px, light and dark
+- [x] GET /api/card-accounts with Cards, Cardholders, recent Statements and commitment per Currency (per account and overall), Household-scoped
+- [x] PATCH alias, PATCH Cardholder name and userId (only Users of the same Household); dismiss an Upcoming Installment
+- [x] Commitment per Currency = the latest Statement's declared "cuotas a vencer" figure for the next month; when none is declared, the sum of PENDING Upcoming Installments expected that month; when both exist and differ, the screen notes it; never summed across currencies
+- [x] Another Household's Card Account or Cardholder is a 404
+- [x] Component tests: commitment tiles, alias edit, dismissal, empty state
+- [x] Follows DESIGN.md (App shell, Money (stat tiles), Lists of records); all states designed: loading, empty, error, success
+- [x] Passes the ui-design visual loop at 390px and 1440px, light and dark
