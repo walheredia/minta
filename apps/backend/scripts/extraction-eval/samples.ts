@@ -5,6 +5,7 @@ import {
   statementExtractionSchema,
   type StatementExtraction,
 } from '../../src/statement-imports/extractor/statement-extraction.schema.js';
+import { openPdf } from '../../src/statement-imports/pdf-decryption.js';
 import type {
   CatalogCategory,
   ImageMediaType,
@@ -47,10 +48,13 @@ async function sourceOf(path: string): Promise<StatementSource | null> {
   const info = await stat(path);
   if (info.isFile()) {
     if (extname(path).toLowerCase() !== '.pdf') return null;
-    // Production decrypts permission-only encrypted PDFs before extraction
-    // (ticket 08). Until that module exists the pipeline sends the bytes as
-    // uploaded, and so does the eval; route this through it once it lands.
-    return { kind: 'PDF', data: await readFile(path) };
+    // Decrypted the way the pipeline does before extraction (ticket 08). The
+    // eval can't ask for a password, so only PDFs the empty one opens run.
+    const opened = await openPdf(await readFile(path));
+    if (opened.status !== 'OPEN') {
+      throw new Error(`${parse(path).base} needs a password; save an unencrypted copy to evaluate it.`);
+    }
+    return { kind: 'PDF', data: opened.data };
   }
   const files = (await readdir(path))
     .filter((file) => IMAGE_TYPES[extname(file).toLowerCase()])

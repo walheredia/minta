@@ -99,5 +99,5 @@ The cost comes from each response's `usage`, priced per model in `cost.ts`. That
 
 ## Known gaps
 
-- Encrypted PDFs are sent as uploaded. That is also what the pipeline does until the decryption from ticket 08 lands. Once it exists, `samples.ts` should decrypt the PDFs the same way.
+- Encrypted PDFs are decrypted with `openPdf()` before they are sent, as the pipeline does. The eval can't ask for a password: a PDF the empty password doesn't open stops the run with an error naming it.
 - The catalog holds only System Categories, with placeholder ids. No Household Categories are sent.
