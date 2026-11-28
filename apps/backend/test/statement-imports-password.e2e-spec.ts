@@ -164,6 +164,30 @@ describe('Password-protected PDF Statements (e2e)', () => {
     expect(shown.body.status).toBe('NEEDS_PASSWORD');
   });
 
+  it('fails an import still waiting for its password when the backend restarts, since its PDF is gone', async () => {
+    const agent = await registerAndLogin('si-password-e2e-restart@example.com');
+    const pdf = encryptedFixturePdf(FIXTURE, { userPassword: PDF_PASSWORD, ownerPassword: 'banco' });
+    const created = await upload(agent, pdf).expect(202);
+    const id = created.body[0].id as string;
+
+    // A new backend process starts against the same database.
+    const restarted = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(STATEMENT_EXTRACTOR)
+      .useValue(new FakeStatementExtractor())
+      .compile();
+    const restartedApp = restarted.createNestApplication();
+    await restartedApp.init();
+    await restartedApp.close();
+
+    const shown = await agent.get(`/api/statement-imports/${id}`).expect(200);
+    expect(shown.body).toMatchObject({
+      status: 'FAILED',
+      failureReason: 'La importación se interrumpió. Volvé a subir el resumen.',
+    });
+    await agent.post(`/api/statement-imports/${id}/password`).send({ password: PDF_PASSWORD }).expect(409);
+    expect(extractor.calls).toHaveLength(0);
+  });
+
   it('never stores the password', async () => {
     const agent = await registerAndLogin('si-password-e2e-not-stored@example.com');
     const pdf = encryptedFixturePdf(FIXTURE, { userPassword: PDF_PASSWORD, ownerPassword: 'banco' });

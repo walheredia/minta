@@ -217,4 +217,124 @@ describe("ExpensesManager", () => {
       expect(callsTo("/api/statement-imports")).toHaveLength(0)
     })
   })
+
+  describe("monthly import quota", () => {
+    const QUOTA = "GET /api/statement-imports/quota"
+    const quota = (pdfUsed: number) => ({
+      pdf: { used: pdfUsed, limit: 10 },
+      images: { used: 0, limit: 50 },
+      resetsOn: "2026-12-01",
+    })
+
+    it("says how many PDF imports are left once 2 or fewer remain", async () => {
+      routeFetch({
+        "GET /api/expenses": [jsonResponse(200, expenses)],
+        [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
+        [QUOTA]: [jsonResponse(200, quota(8))],
+      })
+
+      render(<ExpensesManager viewerId="user_1" />)
+
+      expect(await screen.findByText("Te quedan 2 importaciones de PDF este mes")).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Importar resumen" })).toBeEnabled()
+    })
+
+    it("uses the singular for the last one", async () => {
+      routeFetch({
+        "GET /api/expenses": [jsonResponse(200, expenses)],
+        [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
+        [QUOTA]: [jsonResponse(200, quota(9))],
+      })
+
+      render(<ExpensesManager viewerId="user_1" />)
+
+      expect(await screen.findByText("Te queda 1 importación de PDF este mes")).toBeInTheDocument()
+    })
+
+    it("stays quiet while more than 2 remain", async () => {
+      routeFetch({
+        "GET /api/expenses": [jsonResponse(200, expenses)],
+        [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
+        [QUOTA]: [jsonResponse(200, quota(7))],
+      })
+
+      render(<ExpensesManager viewerId="user_1" />)
+      await screen.findByText("Supermercado")
+      await waitFor(() => expect(callsTo("/api/statement-imports/quota")).toHaveLength(1))
+
+      expect(screen.queryByText(/importaci(ón|ones) de PDF este mes/)).not.toBeInTheDocument()
+    })
+
+    it("at the limit, says when it renews and doesn't offer the picker", async () => {
+      routeFetch({
+        "GET /api/expenses": [jsonResponse(200, expenses)],
+        [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
+        [QUOTA]: [jsonResponse(200, quota(10))],
+      })
+
+      render(<ExpensesManager viewerId="user_1" />)
+
+      expect(await screen.findByText("Llegaste al límite de este mes. Se renueva el 1/12.")).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Importar resumen" })).toBeDisabled()
+    })
+
+    it("when an upload hits the limit, says it once, in the quota line", async () => {
+      routeFetch({
+        "GET /api/expenses": [jsonResponse(200, expenses)],
+        [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
+        [QUOTA]: [jsonResponse(200, quota(7)), jsonResponse(200, quota(10))],
+        "POST /api/statement-imports": [
+          jsonResponse(429, {
+            statusCode: 429,
+            message: "Llegaste al límite de este mes. Se renueva el 1/12.",
+            quota: quota(10),
+          }),
+        ],
+      })
+
+      render(<ExpensesManager viewerId="user_1" />)
+      await screen.findByText("Supermercado")
+      await waitFor(() => expect(callsTo("/api/statement-imports/quota")).toHaveLength(1))
+
+      pickFile(statementPdf())
+
+      expect(await screen.findByText("Llegaste al límite de este mes. Se renueva el 1/12.")).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Importar resumen" })).toBeDisabled()
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    })
+
+    it("shows why an upload of more PDFs than remain was refused", async () => {
+      const message = "Este mes te queda 1 importación de PDF: elegí un solo resumen."
+      routeFetch({
+        "GET /api/expenses": [jsonResponse(200, expenses)],
+        [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
+        [QUOTA]: [jsonResponse(200, quota(9))],
+        "POST /api/statement-imports": [jsonResponse(429, { statusCode: 429, message, quota: quota(9) })],
+      })
+
+      render(<ExpensesManager viewerId="user_1" />)
+      await screen.findByText("Te queda 1 importación de PDF este mes")
+
+      fireEvent.change(screen.getByLabelText("Elegir resumen en PDF o capturas"), {
+        target: { files: [statementPdf(), statementPdf()] },
+      })
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(message)
+    })
+
+    it("shows nothing about the quota when it can't be loaded", async () => {
+      routeFetch({
+        "GET /api/expenses": [jsonResponse(200, expenses)],
+        [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
+        [QUOTA]: [jsonResponse(500, { statusCode: 500 })],
+      })
+
+      render(<ExpensesManager viewerId="user_1" />)
+      await screen.findByText("Supermercado")
+      await waitFor(() => expect(callsTo("/api/statement-imports/quota")).toHaveLength(1))
+
+      expect(screen.queryByText(/de PDF este mes|Llegaste al límite/)).not.toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Importar resumen" })).toBeEnabled()
+    })
+  })
 })

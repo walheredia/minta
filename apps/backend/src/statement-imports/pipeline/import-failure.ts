@@ -18,4 +18,5 @@ export const FAILURE_REASONS = {
     'Este archivo no parece un resumen de tarjeta. Subí el PDF del resumen que te manda el banco.',
   mixedScreenshots: 'Estas capturas son de resúmenes distintos: importalas por separado.',
   unreadable: 'No pudimos leer el resumen. Probá otra vez en un rato.',
+  interrupted: 'La importación se interrumpió. Volvé a subir el resumen.',
 } as const;

@@ -169,6 +169,7 @@ Used for work that runs in the background while the User keeps using the screen 
   - *Waiting for the User*: `LockKeyhole` in `text-primary`, a headline that says what's missing ("Tu PDF tiene contraseña"), the file name, then the input it needs inline (a labelled `h-10` field with the primary action beside it, "Abrir"). An error stays inline under the field (`CircleAlert`, `text-destructive`, `role="alert"`, field `aria-invalid`) and the field is cleared. Not dismissable. No live-region role on the card: it holds a form.
   - *Failed*: `CircleAlert` in `text-destructive`, "No pudimos importar el resumen", then the file name, the reason in plain words, and the way out ("Reintentar"). Dismissable. `role="alert"`.
   - Lists in the details don't repeat themselves: summarize ("Visa BBVA (2 tarjetas)") instead of listing labels that read the same.
+- **Usage limits**: a limit on starting jobs shows as one muted `text-xs` line under the control that starts them, only when it matters (2 or fewer left: "Te quedan 2 importaciones de PDF este mes"). At the limit the line says when it renews ("Llegaste al límite de este mes. Se renueva el 1/12.") and the control is disabled; the same words are never repeated in an error block.
 - **Updates**: the client polls while a job runs (about every 3 s) and stops when none does. When a job finishes and changed data, the affected view reloads in place, without skeletons.
 - **Entering**: `animate-in fade-in slide-in-from-bottom-2`, 200ms.
 

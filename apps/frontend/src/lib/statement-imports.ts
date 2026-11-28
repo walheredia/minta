@@ -131,6 +131,35 @@ export function importNews(statementImport: StatementImport): string[] {
   return news
 }
 
+/** The Household's monthly import quota, from `GET /api/statement-imports/quota`. */
+export interface ImportQuota {
+  pdf: { used: number; limit: number }
+  images: { used: number; limit: number }
+  /** "YYYY-MM-DD", the 1st of next month. */
+  resetsOn: string
+}
+
+/** The quota line shows once this few imports remain. */
+const QUOTA_WARNING_AT = 2
+
+/**
+ * The muted line under "Importar resumen": nothing while plenty remain, how
+ * many PDF imports are left near the limit, and when it renews at the limit.
+ * `exhausted` disables the picker, which only takes PDFs for now.
+ */
+export function quotaNotice(quota: ImportQuota): { message: string; exhausted: boolean } | null {
+  const remaining = Math.max(0, quota.pdf.limit - quota.pdf.used)
+  if (remaining === 0) {
+    return { message: `Llegaste al límite de este mes. Se renueva el ${dayAndMonth(quota.resetsOn)}.`, exhausted: true }
+  }
+  if (remaining > QUOTA_WARNING_AT) return null
+  const message =
+    remaining === 1
+      ? "Te queda 1 importación de PDF este mes"
+      : `Te quedan ${remaining} importaciones de PDF este mes`
+  return { message, exhausted: false }
+}
+
 export function isFinished(statementImport: StatementImport): boolean {
   return statementImport.status === "COMPLETED" || statementImport.status === "FAILED"
 }
