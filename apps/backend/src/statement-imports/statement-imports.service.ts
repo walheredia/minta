@@ -73,7 +73,7 @@ export class StatementImportsService {
       let source = group.source;
       let locked: Buffer | null = null;
       if (source.kind === 'PDF') {
-        const opened = openPdf(source.data);
+        const opened = await openPdf(source.data);
         if (opened.status === 'OPEN') source = { kind: 'PDF', data: opened.data };
         else locked = source.data;
       }
@@ -136,10 +136,11 @@ export class StatementImportsService {
       await this.failWaiting(id);
       throw new ConflictException(PASSWORD_PDF_GONE.reason);
     }
-    const opened = openPdf(locked.pdf, password);
+    const opened = await openPdf(locked.pdf, password);
     if (opened.status !== 'OPEN') throw new UnprocessableEntityException(WRONG_PASSWORD);
 
-    // Released in the same tick it was opened, so a second request finds no PDF.
+    // Let go once opened. A concurrent request that opened it too loses the
+    // NEEDS_PASSWORD → PROCESSING update below, so the pipeline starts once.
     this.lockedPdfs.release(id);
     const resumed = await this.prisma.statementImport.updateMany({
       where: { id, status: 'NEEDS_PASSWORD' },

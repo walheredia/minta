@@ -77,7 +77,7 @@ describe('Password-protected PDF Statements (e2e)', () => {
 
   it('opens a permissions-only encrypted PDF without asking, and sends it decrypted', async () => {
     const agent = await registerAndLogin('si-password-e2e-permissions@example.com');
-    const pdf = encryptedFixturePdf(FIXTURE, { ownerPassword: 'banco' });
+    const pdf = await encryptedFixturePdf(FIXTURE, { ownerPassword: 'banco' });
 
     const created = await upload(agent, pdf).expect(202);
     expect(created.body).toEqual([{ id: expect.any(String), status: 'PROCESSING' }]);
@@ -90,7 +90,7 @@ describe('Password-protected PDF Statements (e2e)', () => {
 
   it('waits for the password of a PDF the empty password does not open, without calling the extractor', async () => {
     const agent = await registerAndLogin('si-password-e2e-waits@example.com');
-    const pdf = encryptedFixturePdf(FIXTURE, { userPassword: PDF_PASSWORD, ownerPassword: 'banco' });
+    const pdf = await encryptedFixturePdf(FIXTURE, { userPassword: PDF_PASSWORD, ownerPassword: 'banco' });
 
     const created = await upload(agent, pdf).expect(202);
 
@@ -105,7 +105,7 @@ describe('Password-protected PDF Statements (e2e)', () => {
 
   it('keeps waiting after a wrong password, and resumes with the right one', async () => {
     const agent = await registerAndLogin('si-password-e2e-resume@example.com');
-    const pdf = encryptedFixturePdf(FIXTURE, { userPassword: PDF_PASSWORD, ownerPassword: 'banco' });
+    const pdf = await encryptedFixturePdf(FIXTURE, { userPassword: PDF_PASSWORD, ownerPassword: 'banco' });
     const created = await upload(agent, pdf).expect(202);
     const id = created.body[0].id as string;
 
@@ -144,7 +144,7 @@ describe('Password-protected PDF Statements (e2e)', () => {
 
   it('requires a password in the body', async () => {
     const agent = await registerAndLogin('si-password-e2e-empty@example.com');
-    const pdf = encryptedFixturePdf(FIXTURE, { userPassword: PDF_PASSWORD, ownerPassword: 'banco' });
+    const pdf = await encryptedFixturePdf(FIXTURE, { userPassword: PDF_PASSWORD, ownerPassword: 'banco' });
     const created = await upload(agent, pdf).expect(202);
     const id = created.body[0].id as string;
 
@@ -155,7 +155,7 @@ describe('Password-protected PDF Statements (e2e)', () => {
   it("does not open another Household's import", async () => {
     const owner = await registerAndLogin('si-password-e2e-owner@example.com');
     const stranger = await registerAndLogin('si-password-e2e-stranger@example.com');
-    const pdf = encryptedFixturePdf(FIXTURE, { userPassword: PDF_PASSWORD, ownerPassword: 'banco' });
+    const pdf = await encryptedFixturePdf(FIXTURE, { userPassword: PDF_PASSWORD, ownerPassword: 'banco' });
     const created = await upload(owner, pdf).expect(202);
     const id = created.body[0].id as string;
 
@@ -166,7 +166,7 @@ describe('Password-protected PDF Statements (e2e)', () => {
 
   it('fails an import still waiting for its password when the backend restarts, since its PDF is gone', async () => {
     const agent = await registerAndLogin('si-password-e2e-restart@example.com');
-    const pdf = encryptedFixturePdf(FIXTURE, { userPassword: PDF_PASSWORD, ownerPassword: 'banco' });
+    const pdf = await encryptedFixturePdf(FIXTURE, { userPassword: PDF_PASSWORD, ownerPassword: 'banco' });
     const created = await upload(agent, pdf).expect(202);
     const id = created.body[0].id as string;
 
@@ -190,7 +190,7 @@ describe('Password-protected PDF Statements (e2e)', () => {
 
   it('never stores the password', async () => {
     const agent = await registerAndLogin('si-password-e2e-not-stored@example.com');
-    const pdf = encryptedFixturePdf(FIXTURE, { userPassword: PDF_PASSWORD, ownerPassword: 'banco' });
+    const pdf = await encryptedFixturePdf(FIXTURE, { userPassword: PDF_PASSWORD, ownerPassword: 'banco' });
     const created = await upload(agent, pdf).expect(202);
     const id = created.body[0].id as string;
     await agent.post(`/api/statement-imports/${id}/password`).send({ password: PDF_PASSWORD }).expect(202);

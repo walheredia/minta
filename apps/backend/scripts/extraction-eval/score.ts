@@ -44,9 +44,13 @@ export interface SampleScore {
   installments: Ratio;
   /** The Card each line resolves to (label + last four), as the import pipeline resolves it. */
   card: Ratio;
-  /** The Cardholder each line resolves to, exact after normalization (what the pipeline does). */
+  /**
+   * Lines that resolve to a Card: the Cardholder each resolves to, equal after
+   * normalization or one name's words a subset of the other's (a printed short
+   * name against the full one).
+   */
   cardholder: Ratio;
-  /** Same, accepting initials and missing middle names ("M LOPEZ" = "LOPEZ, MARIA"). */
+  /** Same, also accepting initials ("M LOPEZ" = "LOPEZ, MARIA"). */
   cardholderLenient: Ratio;
   /** isStatement, issuer, account suffix, closing and due dates. */
   header: Ratio;
@@ -59,6 +63,17 @@ export interface SampleScore {
   upcoming: Ratio;
   /** Charge lines whose category is a real catalog entry (informational: ids differ per database). */
   categoryInCatalog: Ratio;
+  // Soft metrics: judgement calls, reported apart from the headline ones.
+  /** Paired lines whose merchantName matches leniently (it's free-form). */
+  merchantName: Ratio;
+  /** Expected Cards (found by label) whose network matches. */
+  cardNetwork: Ratio;
+  /** Lines that resolve to a Card: the Cardholder, exact after normalization (what the pipeline matches). */
+  cardholderExact: Ratio;
+  /** Lines without a Card (payments, fees): the Cardholder, leniently. */
+  cardholderNoCard: Ratio;
+  /** "Cuotas a vencer" months that aggregate later months, or that the expected file marks soft. */
+  upcomingSoft: Ratio;
   /** Human-readable differences, for the per-sample report. */
   differences: string[];
 }
@@ -80,7 +95,26 @@ export const METRIC_NAMES = [
   'upcoming',
   'categoryInCatalog',
 ] as const;
-export type MetricName = (typeof METRIC_NAMES)[number];
+
+/** Reported separately, never in the headline accuracy. */
+export const SOFT_METRIC_NAMES = [
+  'merchantName',
+  'cardNetwork',
+  'cardholderExact',
+  'cardholderNoCard',
+  'upcomingSoft',
+] as const;
+export type MetricName =
+  | (typeof METRIC_NAMES)[number]
+  | (typeof SOFT_METRIC_NAMES)[number];
+
+export interface ScoreOptions {
+  /**
+   * "Cuotas a vencer" months (YYYY-MM) the expected file marks `"soft": true`:
+   * figures a model may fairly miss, e.g. read from the legal text.
+   */
+  softUpcomingMonths?: string[];
+}
 
 const CHARGE_KINDS: ReadonlySet<ExtractedLineKind> = new Set([
   'PURCHASE',
@@ -126,11 +160,30 @@ function merchantWords(raw: string): Set<string> {
   return new Set(words(raw).filter((word) => /[A-Z]/.test(word)));
 }
 
-function jaccard(a: Set<string>, b: Set<string>): number {
-  if (a.size === 0 && b.size === 0) return 0;
+/**
+ * How alike two merchants read, 0 to 1: 1 when one is a prefix of the other
+ * ignoring spaces and punctuation ("TRANSFERENCIA DEUDA 1,00 TC1540" ~
+ * "TRANSFERENCIA DEUDA", "Mercado Libre" ~ "MERCADOLIBRE"); otherwise the mean
+ * of the Jaccard index and the overlap coefficient of their words, so a line
+ * printed over two rows still resembles its one-row reading.
+ */
+function merchantSimilarity(a: string, b: string): number {
+  const [compactA, compactB] = [words(a).join(''), words(b).join('')];
+  const [shorter, longer] = [compactA, compactB].sort((x, y) => x.length - y.length);
+  if (shorter.length >= 3 && longer.startsWith(shorter)) return 1;
+
+  const [wordsA, wordsB] = [merchantWords(a), merchantWords(b)];
+  if (wordsA.size === 0 || wordsB.size === 0) return 0;
   let shared = 0;
-  for (const word of a) if (b.has(word)) shared += 1;
-  return shared / (a.size + b.size - shared);
+  for (const word of wordsA) if (wordsB.has(word)) shared += 1;
+  const jaccard = shared / (wordsA.size + wordsB.size - shared);
+  const overlap = shared / Math.min(wordsA.size, wordsB.size);
+  return (jaccard + overlap) / 2;
+}
+
+/** Lenient merchant match, for rawMerchant and merchantName alike. */
+export function sameMerchantLenient(a: string, b: string): boolean {
+  return merchantSimilarity(a, b) >= 0.5;
 }
 
 function describe(line: ExtractedLine): string {
@@ -156,15 +209,10 @@ export function matchLines(
   expected: ExtractedLine[],
   extracted: ExtractedLine[],
 ) {
-  const expectedWords = expected.map((line) => merchantWords(line.rawMerchant));
-  const extractedWords = extracted.map((line) =>
-    merchantWords(line.rawMerchant),
-  );
-
   const candidates: { i: number; j: number; score: number }[] = [];
   expected.forEach((want, i) => {
     extracted.forEach((got, j) => {
-      const similarity = jaccard(expectedWords[i], extractedWords[j]);
+      const similarity = merchantSimilarity(want.rawMerchant, got.rawMerchant);
       const sameAmount =
         cents(want.amount) === cents(got.amount) &&
         want.currency === got.currency;
@@ -261,6 +309,15 @@ export function attributionOf(
   };
 }
 
+/** One name's words are a subset of the other's ("F DORCH" ⊂ "F DORCH"; "WALTER D HEREDIA" ⊃ "WALTER HEREDIA"). */
+export function sameCardholderSubset(a: string | null, b: string | null): boolean {
+  if (a === null || b === null) return a === b;
+  const [shorter, longer] = [words(a), words(b)].sort((x, y) => x.length - y.length);
+  if (shorter.length === 0) return false;
+  const pool = new Set(longer);
+  return shorter.every((word) => pool.has(word));
+}
+
 /**
  * Lenient name match: every word of the shorter name matches a word of the
  * longer one, equal or as its initial ("M LOPEZ" ~ "LOPEZ, MARIA JOSEFINA").
@@ -315,6 +372,7 @@ export function scoreExtraction(
   expected: StatementExtraction,
   extracted: StatementExtraction,
   catalog: CatalogCategory[],
+  options: ScoreOptions = {},
 ): SampleScore {
   const score: SampleScore = {
     recall: ratio(),
@@ -333,6 +391,11 @@ export function scoreExtraction(
     totalsByCurrency: {} as Record<Currency, TotalsCheck>,
     upcoming: ratio(),
     categoryInCatalog: ratio(),
+    merchantName: ratio(),
+    cardNetwork: ratio(),
+    cardholderExact: ratio(),
+    cardholderNoCard: ratio(),
+    upcomingSoft: ratio(),
     differences: [],
   };
   const differ = (text: string) => score.differences.push(text);
@@ -369,19 +432,34 @@ export function scoreExtraction(
         );
       }
     }
+    if (!tally(score.merchantName, sameMerchantLenient(want.merchantName, got.merchantName)))
+      differ(`soft merchantName: ${label} ${want.merchantName} → ${got.merchantName}`);
     const wantWho = expectedAttribution(want);
     const gotWho = extractedAttribution(got);
     if (!tally(score.card, wantWho.card === gotWho.card))
       differ(`card: ${label} ${wantWho.card} → ${gotWho.card}`);
-    if (!tally(score.cardholder, wantWho.cardholder === gotWho.cardholder)) {
-      differ(
-        `cardholder: ${label} ${wantWho.cardholderRaw} → ${gotWho.cardholderRaw}`,
-      );
+    const cardholderChange = `${label} ${wantWho.cardholderRaw} → ${gotWho.cardholderRaw}`;
+    const lenient = sameCardholderLenient(wantWho.cardholderRaw, gotWho.cardholderRaw);
+    if (wantWho.card === null) {
+      if (!tally(score.cardholderNoCard, lenient)) differ(`soft cardholder (no card): ${cardholderChange}`);
+      continue;
     }
-    tally(
-      score.cardholderLenient,
-      sameCardholderLenient(wantWho.cardholderRaw, gotWho.cardholderRaw),
+    const exact = wantWho.cardholder === gotWho.cardholder;
+    tally(score.cardholderExact, exact);
+    if (!tally(score.cardholder, exact || sameCardholderSubset(wantWho.cardholderRaw, gotWho.cardholderRaw)))
+      differ(`cardholder: ${cardholderChange}`);
+    else if (!exact) differ(`soft cardholder (exact): ${cardholderChange}`);
+    tally(score.cardholderLenient, lenient);
+  }
+
+  // Card networks (soft: banks' own cards have no international network)
+  for (const card of expected.cards) {
+    const found = extracted.cards.find(
+      (candidate) => normalizeLabel(candidate.label) === normalizeLabel(card.label),
     );
+    const network = (value: string | null | undefined) => (value ? normalizeIssuer(value) : null);
+    if (!tally(score.cardNetwork, found !== undefined && network(card.network) === network(found.network)))
+      differ(`soft network: ${card.label} ${card.network} → ${found ? found.network : '—'}`);
   }
 
   // Header
@@ -466,6 +544,9 @@ export function scoreExtraction(
       );
     }
   } else {
+    const softMonths = new Set(options.softUpcomingMonths ?? []);
+    const isSoft = (month: { month: string; includesLaterMonths: boolean }) =>
+      month.includesLaterMonths || softMonths.has(month.month);
     for (const month of wantMonths) {
       const found = gotMonths.find(
         (candidate) => candidate.month === month.month,
@@ -475,9 +556,9 @@ export function scoreExtraction(
         sameAmountOrZero(month.ARS, found.ARS) &&
         sameAmountOrZero(month.USD, found.USD) &&
         month.includesLaterMonths === found.includesLaterMonths;
-      if (!tally(score.upcoming, ok)) {
+      if (!tally(isSoft(month) ? score.upcomingSoft : score.upcoming, ok)) {
         differ(
-          `upcoming ${month.month}: ARS ${month.ARS} USD ${month.USD}${month.includesLaterMonths ? ' (+later)' : ''} → ` +
+          `${isSoft(month) ? 'soft ' : ''}upcoming ${month.month}: ARS ${month.ARS} USD ${month.USD}${month.includesLaterMonths ? ' (+later)' : ''} → ` +
             (found
               ? `ARS ${found.ARS} USD ${found.USD}${found.includesLaterMonths ? ' (+later)' : ''}`
               : '—'),
@@ -486,8 +567,8 @@ export function scoreExtraction(
     }
     for (const month of gotMonths) {
       if (!wantMonths.some((candidate) => candidate.month === month.month)) {
-        tally(score.upcoming, false);
-        differ(`upcoming ${month.month}: not expected`);
+        tally(isSoft(month) ? score.upcomingSoft : score.upcoming, false);
+        differ(`${isSoft(month) ? 'soft ' : ''}upcoming ${month.month}: not expected`);
       }
     }
   }
@@ -511,11 +592,12 @@ export function scoreExtraction(
 
 /** Sums sample scores into an overall one (differences dropped). */
 export function addScores(scores: SampleScore[]): Record<MetricName, Ratio> {
+  const names = [...METRIC_NAMES, ...SOFT_METRIC_NAMES];
   const total = Object.fromEntries(
-    METRIC_NAMES.map((name) => [name, ratio()]),
+    names.map((name) => [name, ratio()]),
   ) as Record<MetricName, Ratio>;
   for (const score of scores) {
-    for (const name of METRIC_NAMES) {
+    for (const name of names) {
       total[name].hits += score[name].hits;
       total[name].total += score[name].total;
     }

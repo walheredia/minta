@@ -23,6 +23,7 @@ import {
   formatRatio,
   METRIC_NAMES,
   scoreExtraction,
+  SOFT_METRIC_NAMES,
   type MetricName,
   type SampleScore,
 } from './score.js';
@@ -123,7 +124,9 @@ async function runCase(
       extractor.extract({ source: sample.source, catalog }),
       timeoutS,
     );
-    const score = scoreExtraction(sample.expected, extraction, catalog);
+    const score = scoreExtraction(sample.expected, extraction, catalog, {
+      softUpcomingMonths: sample.softUpcomingMonths,
+    });
     return { ...base, status: 'ok', score, extraction, ...meta() };
   } catch (error) {
     return { ...base, status: 'error', failure: failureOf(error), ...meta() };
@@ -166,6 +169,11 @@ const SHORT_NAMES: Record<MetricName, string> = {
   totalsCheck: 'totals check',
   upcoming: 'cuotas a vencer',
   categoryInCatalog: 'category valid',
+  merchantName: 'merchant name~',
+  cardNetwork: 'card network',
+  cardholderExact: 'cardholder exact',
+  cardholderNoCard: 'cardholder, no card',
+  upcomingSoft: 'cuotas a vencer, aggregated',
 };
 
 function report(results: CaseResult[], mode: Mode): string {
@@ -184,13 +192,16 @@ function report(results: CaseResult[], mode: Mode): string {
     '',
   );
 
+  const metricRow = (name: MetricName): [string, ...string[]] => [
+    SHORT_NAMES[name],
+    ...ok.map((result) => formatRatio(result.score![name])),
+    formatRatio(addScores(ok.map((result) => result.score!))[name]),
+  ];
   const rows: [string, ...string[]][] = [
     ['metric', ...ok.map(label), 'overall'],
-    ...METRIC_NAMES.map((name): [string, ...string[]] => [
-      SHORT_NAMES[name],
-      ...ok.map((result) => formatRatio(result.score![name])),
-      formatRatio(addScores(ok.map((result) => result.score!))[name]),
-    ]),
+    ...METRIC_NAMES.map(metricRow),
+    ['soft (not in the headline)', ...ok.map(() => ''), ''],
+    ...SOFT_METRIC_NAMES.map(metricRow),
   ];
   const widths = rows[0].map((_cell, column) =>
     Math.max(...rows.map((row) => row[column].length)),

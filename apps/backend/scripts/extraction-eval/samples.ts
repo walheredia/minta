@@ -5,6 +5,7 @@ import {
   statementExtractionSchema,
   type StatementExtraction,
 } from '../../src/statement-imports/extractor/statement-extraction.schema.js';
+import { openPdf } from '../../src/statement-imports/pdf-decryption.js';
 import type {
   CatalogCategory,
   ImageMediaType,
@@ -25,6 +26,20 @@ export interface Sample {
   name: string;
   source: StatementSource;
   expected: StatementExtraction;
+  /** "Cuotas a vencer" months the expected file marks `"soft": true` (see score.ts). */
+  softUpcomingMonths: string[];
+}
+
+/** Months of `upcomingInstallmentTotals` entries carrying the eval-only `"soft": true` marker. */
+function softUpcomingMonthsOf(raw: unknown): string[] {
+  const months = (raw as { upcomingInstallmentTotals?: unknown } | null)?.upcomingInstallmentTotals;
+  if (!Array.isArray(months)) return [];
+  return months
+    .filter((month: unknown): month is { month: string; soft: true } => {
+      const entry = month as { month?: unknown; soft?: unknown } | null;
+      return entry?.soft === true && typeof entry.month === 'string';
+    })
+    .map((month) => month.month);
 }
 
 const IMAGE_TYPES: Record<string, ImageMediaType> = {
@@ -47,10 +62,13 @@ async function sourceOf(path: string): Promise<StatementSource | null> {
   const info = await stat(path);
   if (info.isFile()) {
     if (extname(path).toLowerCase() !== '.pdf') return null;
-    // Production decrypts permission-only encrypted PDFs before extraction
-    // (ticket 08). Until that module exists the pipeline sends the bytes as
-    // uploaded, and so does the eval; route this through it once it lands.
-    return { kind: 'PDF', data: await readFile(path) };
+    // Decrypted the way the pipeline does before extraction (ticket 08). The
+    // eval can't ask for a password, so only PDFs the empty one opens run.
+    const opened = await openPdf(await readFile(path));
+    if (opened.status !== 'OPEN') {
+      throw new Error(`${parse(path).base} needs a password; save an unencrypted copy to evaluate it.`);
+    }
+    return { kind: 'PDF', data: opened.data };
   }
   const files = (await readdir(path))
     .filter((file) => IMAGE_TYPES[extname(file).toLowerCase()])
@@ -87,13 +105,14 @@ export async function loadSamples(directory: string): Promise<LoadedSamples> {
       withoutExpected.push(name);
       continue;
     }
-    const parsed = statementExtractionSchema.safeParse(JSON.parse(raw));
+    const json: unknown = JSON.parse(raw);
+    const parsed = statementExtractionSchema.safeParse(json);
     if (!parsed.success) {
       throw new Error(
         `expected/${name}.json does not match the extraction schema:\n${parsed.error.message}`,
       );
     }
-    samples.push({ name, source, expected: parsed.data });
+    samples.push({ name, source, expected: parsed.data, softUpcomingMonths: softUpcomingMonthsOf(json) });
   }
   return { samples, withoutExpected };
 }

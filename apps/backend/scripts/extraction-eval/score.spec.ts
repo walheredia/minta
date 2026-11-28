@@ -9,7 +9,9 @@ import {
   addScores,
   METRIC_NAMES,
   sameCardholderLenient,
+  sameMerchantLenient,
   scoreExtraction,
+  SOFT_METRIC_NAMES,
   type Ratio,
 } from './score.js';
 
@@ -139,7 +141,7 @@ describe('scoreExtraction', () => {
   it('scores the expected extraction itself as perfect (oracle)', () => {
     const score = scoreExtraction(expected, structuredClone(expected), catalog);
 
-    for (const name of METRIC_NAMES) {
+    for (const name of [...METRIC_NAMES, ...SOFT_METRIC_NAMES]) {
       if (score[name].total > 0)
         expect([name, rate(score[name])]).toEqual([name, 1]);
     }
@@ -220,7 +222,7 @@ describe('scoreExtraction', () => {
     );
   });
 
-  it('scores Cardholders exactly, with a lenient variant for initials', () => {
+  it('scores Cardholders of carded lines, with a lenient variant for initials', () => {
     const extracted = structuredClone(expected);
     for (const extractedLine of extracted.lines) {
       if (extractedLine.cardholderName)
@@ -229,8 +231,87 @@ describe('scoreExtraction', () => {
 
     const score = scoreExtraction(expected, extracted, catalog);
 
-    expect(score.cardholder).toEqual({ hits: 1, total: 4 });
-    expect(score.cardholderLenient).toEqual({ hits: 4, total: 4 });
+    expect(score.cardholder).toEqual({ hits: 0, total: 3 });
+    expect(score.cardholderLenient).toEqual({ hits: 3, total: 3 });
+  });
+
+  it('accepts a printed short name for a full one, and the other way round, reporting the strict miss as soft', () => {
+    const extracted = structuredClone(expected);
+    extracted.lines[0].cardholderName = 'ANA MARIA PEREZ';
+    extracted.lines[1].cardholderName = 'PEREZ';
+
+    const score = scoreExtraction(expected, extracted, catalog);
+
+    expect(score.cardholder).toEqual({ hits: 3, total: 3 });
+    expect(score.cardholderExact).toEqual({ hits: 1, total: 3 });
+  });
+
+  it('scores the Cardholder of lines without a Card as soft only', () => {
+    const extracted = structuredClone(expected);
+    extracted.lines[3].cardholderName = 'JUAN GOMEZ'; // the payment: no Card
+
+    const score = scoreExtraction(expected, extracted, catalog);
+
+    expect(score.cardholder).toEqual({ hits: 3, total: 3 });
+    expect(score.cardholderNoCard).toEqual({ hits: 0, total: 1 });
+  });
+
+  it('scores the card network as soft only, case-insensitively', () => {
+    const extracted = structuredClone(expected);
+    extracted.cards[0].network = null;
+    extracted.cards[1].network = 'VISA';
+
+    const score = scoreExtraction(expected, extracted, catalog);
+
+    expect(score.cardNetwork).toEqual({ hits: 1, total: 2 });
+    expect(score.header).toEqual({ hits: 5, total: 5 });
+  });
+
+  it('pairs and scores merchants leniently: a shorter or longer rawMerchant, a different merchantName', () => {
+    const extracted = structuredClone(expected);
+    extracted.lines[0] = {
+      ...extracted.lines[0],
+      rawMerchant: 'COTO',
+      amount: '45100.00', // a wrong amount must not unpair it
+      merchantName: 'Coto',
+    };
+    extracted.lines[2].merchantName = 'Spotify';
+
+    const score = scoreExtraction(expected, extracted, catalog);
+
+    expect(score.recall).toEqual({ hits: 4, total: 4 });
+    expect(score.amount).toEqual({ hits: 3, total: 4 });
+    expect(score.merchantName).toEqual({ hits: 3, total: 4 });
+  });
+
+  it('never scores confident, and scores categories only as catalog ids', () => {
+    const extracted = structuredClone(expected);
+    for (const extractedLine of extracted.lines) extractedLine.confident = false;
+
+    const score = scoreExtraction(expected, extracted, catalog);
+
+    for (const name of [...METRIC_NAMES, ...SOFT_METRIC_NAMES]) {
+      if (score[name].total > 0)
+        expect([name, rate(score[name])]).toEqual([name, 1]);
+    }
+  });
+
+  it('scores aggregated "cuotas a vencer" months and marked ones as soft', () => {
+    const extracted = structuredClone(expected);
+    extracted.upcomingInstallmentTotals = [
+      extracted.upcomingInstallmentTotals![0],
+    ]; // missed the "a partir de" month
+
+    const score = scoreExtraction(expected, extracted, catalog);
+
+    expect(score.upcoming).toEqual({ hits: 1, total: 1 });
+    expect(score.upcomingSoft).toEqual({ hits: 0, total: 1 });
+
+    const marked = scoreExtraction(expected, extracted, catalog, {
+      softUpcomingMonths: ['2026-12'],
+    });
+    expect(marked.upcoming).toEqual({ hits: 0, total: 0 });
+    expect(marked.upcomingSoft).toEqual({ hits: 1, total: 2 });
   });
 
   it('skips declared totals the expected extraction leaves null', () => {
@@ -260,6 +341,19 @@ describe('scoreExtraction', () => {
     const nothing = scoreExtraction(expected, empty, catalog);
 
     expect(addScores([perfect, nothing]).recall).toEqual({ hits: 4, total: 8 });
+  });
+});
+
+describe('sameMerchantLenient', () => {
+  it.each([
+    ['CRED AL CLIENTE - PROMO CA GRIMOLDI SN', 'GRIMOLDI SN', true],
+    ['TRANSFERENCIA DEUDA 1,00 TC1540,000', 'TRANSFERENCIA DEUDA', true],
+    ['Mercado Libre', 'MERCADOLIBRE', true],
+    ['Zapatería Luis', 'ZAPATERIA LUIS', true],
+    ['MERPAGO*MELI', 'MERPAGO*MERCADOLIBRE', false],
+    ['COTO SUC 045', 'SPORT 78', false],
+  ])('%s ~ %s is %s', (a, b, same) => {
+    expect(sameMerchantLenient(a, b)).toBe(same);
   });
 });
 
