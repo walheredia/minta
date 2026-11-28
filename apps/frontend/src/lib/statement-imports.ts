@@ -139,25 +139,40 @@ export interface ImportQuota {
   resetsOn: string
 }
 
-/** The quota line shows once this few imports remain. */
-const QUOTA_WARNING_AT = 2
+/** The quota line warns once this few PDF imports remain. */
+const PDF_WARNING_AT = 2
+/** ...or once fewer screenshots remain than one upload can carry (5 files). */
+const IMAGES_WARNING_AT = 5
+
+function pdfLeftPhrase(remaining: number): string {
+  if (remaining === 0) return "no te quedan importaciones de PDF"
+  return remaining === 1 ? "te queda 1 importación de PDF" : `te quedan ${remaining} importaciones de PDF`
+}
+
+function imagesLeftPhrase(remaining: number): string {
+  if (remaining === 0) return "no te quedan capturas"
+  return remaining === 1 ? "te queda 1 captura" : `te quedan ${remaining} capturas`
+}
 
 /**
- * The muted line under "Importar resumen": nothing while plenty remain, how
- * many PDF imports are left near the limit, and when it renews at the limit.
- * `exhausted` disables the picker, which only takes PDFs for now.
+ * The muted line under "Importar resumen": nothing while plenty remain, what
+ * is left of the PDF and screenshot quotas near either limit, and when it
+ * renews once both are spent. `exhausted` (both spent) disables the picker,
+ * which takes PDFs and screenshots.
  */
 export function quotaNotice(quota: ImportQuota): { message: string; exhausted: boolean } | null {
-  const remaining = Math.max(0, quota.pdf.limit - quota.pdf.used)
-  if (remaining === 0) {
+  const pdfLeft = Math.max(0, quota.pdf.limit - quota.pdf.used)
+  const imagesLeft = Math.max(0, quota.images.limit - quota.images.used)
+  if (pdfLeft === 0 && imagesLeft === 0) {
     return { message: `Llegaste al límite de este mes. Se renueva el ${dayAndMonth(quota.resetsOn)}.`, exhausted: true }
   }
-  if (remaining > QUOTA_WARNING_AT) return null
-  const message =
-    remaining === 1
-      ? "Te queda 1 importación de PDF este mes"
-      : `Te quedan ${remaining} importaciones de PDF este mes`
-  return { message, exhausted: false }
+  const phrases = [
+    ...(pdfLeft <= PDF_WARNING_AT ? [pdfLeftPhrase(pdfLeft)] : []),
+    ...(imagesLeft <= IMAGES_WARNING_AT ? [imagesLeftPhrase(imagesLeft)] : []),
+  ]
+  if (phrases.length === 0) return null
+  const sentence = `${phrases.join(" y ")} este mes`
+  return { message: sentence.charAt(0).toUpperCase() + sentence.slice(1), exhausted: false }
 }
 
 export function isFinished(statementImport: StatementImport): boolean {

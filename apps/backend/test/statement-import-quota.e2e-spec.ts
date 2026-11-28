@@ -8,7 +8,7 @@ import { PrismaService } from './../src/prisma/prisma.service.js';
 import { syncSystemCategories } from './../src/expense-categories/system-categories.sync.js';
 import { STATEMENT_EXTRACTOR } from './../src/statement-imports/extractor/statement-extractor.js';
 import { FakeStatementExtractor } from './../src/statement-imports/extractor/fake-statement-extractor.js';
-import { fixturePdf } from './../src/statement-imports/extractor/fixtures/fixture-pdf.js';
+import { fixtureImage, fixturePdf } from './../src/statement-imports/extractor/fixtures/fixture-pdf.js';
 import { deleteTestUsers } from './cleanup.js';
 
 type Agent = ReturnType<typeof request.agent>;
@@ -209,6 +209,50 @@ describe('Statement Import quota and interrupted imports (e2e)', () => {
 
       const quota = await agent.get('/api/statement-imports/quota').expect(200);
       expect(quota.body.pdf).toEqual({ used: 10, limit: 10 });
+    });
+  });
+
+  describe('uploading a batch of PDFs and screenshots', () => {
+    function png(name: string) {
+      return [
+        fixtureImage('visa-galicia-2026-11', 'image/png', name),
+        { filename: name, contentType: 'image/png' },
+      ] as const;
+    }
+
+    it('spends one image of quota per screenshot of an image import', async () => {
+      const { agent } = await registerAndLogin('image-batch');
+
+      const created = await agent
+        .post('/api/statement-imports')
+        .attach('files', ...png('captura-1.png'))
+        .attach('files', ...png('captura-2.png'))
+        .attach('files', ...png('captura-3.png'))
+        .attach('files', fixturePdf('naranja-x-unified-2026-10'), { filename: 'b.pdf', contentType: 'application/pdf' })
+        .expect(202);
+      for (const item of created.body as { id: string }[]) await settled(agent, item.id);
+
+      const quota = await agent.get('/api/statement-imports/quota').expect(200);
+      expect(quota.body).toMatchObject({ pdf: { used: 1, limit: 10 }, images: { used: 3, limit: 50 } });
+    });
+
+    it('refuses the whole batch when its screenshots exceed the images left', async () => {
+      const { agent, householdId, userId } = await registerAndLogin('image-over');
+      await pastImports(householdId, userId, 1, { kind: 'IMAGES', imageCount: 48 });
+
+      const response = await agent
+        .post('/api/statement-imports')
+        .attach('files', fixturePdf('visa-galicia-2026-11'), { filename: 'a.pdf', contentType: 'application/pdf' })
+        .attach('files', ...png('captura-1.png'))
+        .attach('files', ...png('captura-2.png'))
+        .attach('files', ...png('captura-3.png'))
+        .expect(429);
+
+      expect(response.body.message).toBe('Este mes te quedan 2 capturas para importar: elegí hasta 2.');
+      expect(response.body.quota.images).toEqual({ used: 48, limit: 50 });
+      // Nothing of the batch started, not even its PDF.
+      const imports = await agent.get('/api/statement-imports').expect(200);
+      expect(imports.body).toHaveLength(1);
     });
   });
 

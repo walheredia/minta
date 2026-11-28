@@ -41,7 +41,14 @@ export class StatementImportsService {
     const groups = groupUploads(files);
 
     const householdId = await householdIdOf(this.prisma, userId);
-    await this.quota.assertAvailable(householdId, { pdf: uploads.length, images: 0 });
+    // The whole batch must fit in what's left: one per PDF import, one per image.
+    await this.quota.assertAvailable(householdId, {
+      pdf: groups.filter((group) => group.source.kind === 'PDF').length,
+      images: groups.reduce(
+        (total, group) => total + (group.source.kind === 'IMAGES' ? group.imageCount : 0),
+        0,
+      ),
+    });
     const created = [];
     for (const group of groups) {
       const statementImport = await this.prisma.statementImport.create({

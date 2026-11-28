@@ -220,9 +220,9 @@ describe("ExpensesManager", () => {
 
   describe("monthly import quota", () => {
     const QUOTA = "GET /api/statement-imports/quota"
-    const quota = (pdfUsed: number) => ({
+    const quota = (pdfUsed: number, imagesUsed = 0) => ({
       pdf: { used: pdfUsed, limit: 10 },
-      images: { used: 0, limit: 50 },
+      images: { used: imagesUsed, limit: 50 },
       resetsOn: "2026-12-01",
     })
 
@@ -265,11 +265,64 @@ describe("ExpensesManager", () => {
       expect(screen.queryByText(/importaci(ón|ones) de PDF este mes/)).not.toBeInTheDocument()
     })
 
-    it("at the limit, says when it renews and doesn't offer the picker", async () => {
+    it("says how many screenshots are left once 5 or fewer remain", async () => {
+      routeFetch({
+        "GET /api/expenses": [jsonResponse(200, expenses)],
+        [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
+        [QUOTA]: [jsonResponse(200, quota(0, 47))],
+      })
+
+      render(<ExpensesManager viewerId="user_1" />)
+
+      expect(await screen.findByText("Te quedan 3 capturas este mes")).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Importar resumen" })).toBeEnabled()
+    })
+
+    it("names both quotas when both run low", async () => {
+      routeFetch({
+        "GET /api/expenses": [jsonResponse(200, expenses)],
+        [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
+        [QUOTA]: [jsonResponse(200, quota(9, 49))],
+      })
+
+      render(<ExpensesManager viewerId="user_1" />)
+
+      expect(
+        await screen.findByText("Te queda 1 importación de PDF y te queda 1 captura este mes")
+      ).toBeInTheDocument()
+    })
+
+    it("with PDFs spent but screenshots left, keeps the picker open", async () => {
       routeFetch({
         "GET /api/expenses": [jsonResponse(200, expenses)],
         [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
         [QUOTA]: [jsonResponse(200, quota(10))],
+      })
+
+      render(<ExpensesManager viewerId="user_1" />)
+
+      expect(await screen.findByText("No te quedan importaciones de PDF este mes")).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Importar resumen" })).toBeEnabled()
+    })
+
+    it("with screenshots spent but PDFs left, says so", async () => {
+      routeFetch({
+        "GET /api/expenses": [jsonResponse(200, expenses)],
+        [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
+        [QUOTA]: [jsonResponse(200, quota(3, 50))],
+      })
+
+      render(<ExpensesManager viewerId="user_1" />)
+
+      expect(await screen.findByText("No te quedan capturas este mes")).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Importar resumen" })).toBeEnabled()
+    })
+
+    it("at both limits, says when it renews and doesn't offer the picker", async () => {
+      routeFetch({
+        "GET /api/expenses": [jsonResponse(200, expenses)],
+        [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
+        [QUOTA]: [jsonResponse(200, quota(10, 50))],
       })
 
       render(<ExpensesManager viewerId="user_1" />)
@@ -282,12 +335,12 @@ describe("ExpensesManager", () => {
       routeFetch({
         "GET /api/expenses": [jsonResponse(200, expenses)],
         [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
-        [QUOTA]: [jsonResponse(200, quota(7)), jsonResponse(200, quota(10))],
+        [QUOTA]: [jsonResponse(200, quota(7)), jsonResponse(200, quota(10, 50))],
         "POST /api/statement-imports": [
           jsonResponse(429, {
             statusCode: 429,
             message: "Llegaste al límite de este mes. Se renueva el 1/12.",
-            quota: quota(10),
+            quota: quota(10, 50),
           }),
         ],
       })
@@ -315,7 +368,7 @@ describe("ExpensesManager", () => {
       render(<ExpensesManager viewerId="user_1" />)
       await screen.findByText("Te queda 1 importación de PDF este mes")
 
-      fireEvent.change(screen.getByLabelText("Elegir resumen en PDF"), {
+      fireEvent.change(screen.getByLabelText("Elegir resumen en PDF o capturas"), {
         target: { files: [statementPdf(), statementPdf()] },
       })
 
