@@ -7,6 +7,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -29,8 +30,15 @@ export class ExpensesController {
   }
 
   @Get()
-  findAll(@Req() request: RequestWithUser) {
-    return this.expensesService.findAllForHousehold(request.user!.id);
+  findAll(@Query('pendingReview') pendingReview: string | undefined, @Req() request: RequestWithUser) {
+    return this.expensesService.findAllForHousehold(request.user!.id, {
+      pendingReview: pendingReview === 'true',
+    });
+  }
+
+  @Get('pending-review/count')
+  pendingReviewCount(@Req() request: RequestWithUser) {
+    return this.expensesService.pendingReviewCount(request.user!.id);
   }
 
   @Patch(':id')

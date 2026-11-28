@@ -4,6 +4,7 @@ import { normalizeCategoryKey } from '../../expense-categories/category-name.js'
 import type { ExtractedLine, ExtractedLineKind } from '../extractor/statement-extraction.schema.js';
 import type { CatalogCategory } from '../extractor/statement-extractor.js';
 import { merchantKeyOf } from '../merchant-key.js';
+import { merchantRulesFor } from '../review/merchant-rules.js';
 import type { CardDirectory } from './cards-step.js';
 import type { Extracted, ImportContext } from './import-context.js';
 
@@ -62,28 +63,38 @@ interface Classification {
   pendingReview: boolean;
 }
 
+function columnsOf(category: CatalogCategory): ExpenseCategoryColumns {
+  return category.source === 'SYSTEM'
+    ? { systemCategoryId: category.id, householdCategoryId: null }
+    : { systemCategoryId: null, householdCategoryId: category.id };
+}
+
 /**
- * Claude's chosen category, when it is one of the catalog's; anything else
- * falls back to "Otros". Merchant Rules and Pending Review (ticket 04) plug
- * in here: a rule wins, and an unsure guess becomes pending.
+ * Classification precedence (spec, step 8):
+ * 1. the Household's Merchant Rule, not pending;
+ * 2. Claude's confident choice, not pending;
+ * 3. Claude's unsure choice, marked Pending Review.
+ * A choice outside the catalog falls back to "Otros", pending.
  */
-function classify(line: ExtractedLine, catalog: CatalogCategory[]): Classification {
+function classify(
+  line: ExtractedLine,
+  rule: ExpenseCategoryColumns | undefined,
+  catalog: CatalogCategory[],
+): Classification {
+  if (rule) return { columns: rule, pendingReview: false };
+
   const chosen = line.category
     ? catalog.find((category) => category.id === line.category!.id && category.source === line.category!.source)
     : undefined;
-  const category =
-    chosen ??
-    catalog.find((candidate) => candidate.source === 'SYSTEM' && normalizeCategoryKey(candidate.name) === 'otros');
-  if (!category) {
+  if (chosen) return { columns: columnsOf(chosen), pendingReview: !line.confident };
+
+  const otros = catalog.find(
+    (candidate) => candidate.source === 'SYSTEM' && normalizeCategoryKey(candidate.name) === 'otros',
+  );
+  if (!otros) {
     throw new Error('The System Category catalog has no "Otros".');
   }
-  return {
-    columns:
-      category.source === 'SYSTEM'
-        ? { systemCategoryId: category.id, householdCategoryId: null }
-        : { systemCategoryId: null, householdCategoryId: category.id },
-    pendingReview: false,
-  };
+  return { columns: columnsOf(otros), pendingReview: true };
 }
 
 /**
@@ -100,6 +111,11 @@ export async function recordLines(
 ): Promise<CurrencyTotals> {
   const charges: CurrencyTotals = { ARS: new Prisma.Decimal(0), USD: new Prisma.Decimal(0) };
   const { closingDate } = extraction.statement;
+  const rules = await merchantRulesFor(
+    tx,
+    context.householdId,
+    extraction.lines.map((line) => merchantKeyOf(line.rawMerchant)),
+  );
 
   for (const line of extraction.lines) {
     const { cardId, cardholderId } = cards.attribute(line);
@@ -112,7 +128,7 @@ export async function recordLines(
 
     let expenseId: string | null = null;
     if (EXPENSE_KINDS.has(line.kind)) {
-      const { columns, pendingReview } = classify(line, catalog);
+      const { columns, pendingReview } = classify(line, merchantKey ? rules.get(merchantKey) : undefined, catalog);
       const expense = await tx.expense.create({
         data: {
           amount,

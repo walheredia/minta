@@ -13,6 +13,8 @@ import {
 } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { z } from 'zod';
+import { reviewImportSchema, type ReviewImportDto } from './review/review-import.schema.js';
+import { StatementImportReviewService } from './review/statement-import-review.service.js';
 import { AuthGuard } from '../auth/auth.guard.js';
 import type { RequestWithUser } from '../auth/auth.guard.js';
 import { StatementImportsService } from './statement-imports.service.js';
@@ -27,7 +29,10 @@ const passwordSchema = z.object({ password: z.string().min(1).max(256) });
 @Controller('statement-imports')
 @UseGuards(AuthGuard)
 export class StatementImportsController {
-  constructor(private readonly statementImports: StatementImportsService) {}
+  constructor(
+    private readonly statementImports: StatementImportsService,
+    private readonly reviews: StatementImportReviewService,
+  ) {}
 
   /** Multipart `files`: answers 202 at once; reading happens in the background. */
   @Post()
@@ -70,6 +75,16 @@ export class StatementImportsController {
     @Req() request: RequestWithUser,
   ) {
     return this.statementImports.submitPassword(request.user!.id, id, body.password);
+  }
+
+  @Post(':id/review')
+  @HttpCode(200)
+  review(
+    @Param('id') id: string,
+    @Body({ schema: reviewImportSchema }) dto: ReviewImportDto,
+    @Req() request: RequestWithUser,
+  ) {
+    return this.reviews.review(request.user!.id, id, dto);
   }
 
   @Post(':id/retry')

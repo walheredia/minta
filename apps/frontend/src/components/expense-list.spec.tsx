@@ -292,4 +292,65 @@ describe("ExpenseList", () => {
       expect(onEdit).not.toHaveBeenCalled()
     })
   })
+
+  describe("imported Expenses", () => {
+    const pending: Expense = {
+      ...expenses[0],
+      id: "imported_1",
+      category: systemCategory("cat_otros", "Otros"),
+      detail: "MercadoLibre",
+      statementImportId: "imp_1",
+      merchant: { key: "MERCADOLIBRE", name: "MercadoLibre" },
+      pendingReview: true,
+    }
+
+    it("marks a Pending Review Expense with a text badge", () => {
+      const { onEdit, onDelete } = noopHandlers()
+      render(
+        <ExpenseList
+          expenses={[pending, expenses[1]]}
+          onEdit={onEdit}
+          onDelete={onDelete}
+          referenceDate={REFERENCE_DATE}
+          viewerId={VIEWER_ID}
+        />
+      )
+
+      const rows = screen.getAllByRole("listitem")
+      expect(within(rows[0]).getByText("Por revisar")).toBeInTheDocument()
+      expect(within(rows[1]).queryByText("Por revisar")).not.toBeInTheDocument()
+    })
+
+    it("offers to remember the category for the Merchant, off by default", async () => {
+      const electronica = systemCategory("cat_elec", "Electrónica")
+      vi.mocked(fetch).mockResolvedValueOnce({ ok: true, status: 200, json: async () => [electronica] } as Response)
+      const onEdit = vi.fn().mockResolvedValue({ ...pending, category: electronica, pendingReview: false })
+      render(<ExpenseList expenses={[pending]} onEdit={onEdit} onDelete={vi.fn()} viewerId={VIEWER_ID} />)
+
+      fireEvent.click(screen.getByRole("button", { name: /editar otros/i }))
+      const form = screen.getByRole("form", { name: /editar gasto/i })
+      const remember = within(form).getByRole("checkbox", { name: "Recordar para este comercio" })
+      expect(remember).not.toBeChecked()
+      fireEvent.change(within(form).getByLabelText("Tipo de gasto"), { target: { value: "elec" } })
+      fireEvent.click(await screen.findByRole("option", { name: /electrónica/i }))
+      fireEvent.click(remember)
+      fireEvent.click(within(form).getByRole("button", { name: /guardar/i }))
+
+      await waitFor(() => {
+        expect(onEdit).toHaveBeenCalledWith(
+          "imported_1",
+          expect.objectContaining({ category: { source: "SYSTEM", id: "cat_elec" }, rememberForMerchant: true })
+        )
+      })
+    })
+
+    it("doesn't offer to remember a Merchant for a hand-entered Expense", () => {
+      const { onEdit, onDelete } = noopHandlers()
+      render(<ExpenseList expenses={expenses} onEdit={onEdit} onDelete={onDelete} viewerId={VIEWER_ID} />)
+
+      fireEvent.click(screen.getByRole("button", { name: /editar supermercado/i }))
+
+      expect(screen.queryByRole("checkbox", { name: "Recordar para este comercio" })).not.toBeInTheDocument()
+    })
+  })
 })

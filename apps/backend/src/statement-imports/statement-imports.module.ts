@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module.js';
+import { ExpenseCategoriesModule } from '../expense-categories/expense-categories.module.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
 import { ClaudeStatementExtractor } from './extractor/claude-statement-extractor.js';
 import { FakeStatementExtractor } from './extractor/fake-statement-extractor.js';
@@ -8,6 +9,7 @@ import { LockedPdfs } from './locked-pdfs.js';
 import { StatementImportQuota } from './import-quota.js';
 import { StatementImportPipeline } from './pipeline/import-pipeline.js';
 import { InterruptedImports } from './pipeline/interrupted-imports.js';
+import { StatementImportReviewService } from './review/statement-import-review.service.js';
 import { StatementImportsController } from './statement-imports.controller.js';
 import { StatementImportsService } from './statement-imports.service.js';
 import { UpcomingInstallmentsController } from './upcoming-installments.controller.js';
@@ -24,10 +26,11 @@ function statementExtractorFromEnv(): StatementExtractor {
 }
 
 @Module({
-  imports: [PrismaModule, AuthModule],
+  imports: [PrismaModule, AuthModule, ExpenseCategoriesModule],
   controllers: [StatementImportsController, UpcomingInstallmentsController],
   providers: [
     StatementImportsService,
+    StatementImportReviewService,
     StatementImportPipeline,
     LockedPdfs,
     StatementImportQuota,

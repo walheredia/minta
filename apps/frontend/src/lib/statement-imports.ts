@@ -1,4 +1,4 @@
-import { formatAmount, type Currency } from "@/lib/expenses"
+import { formatAmount, type CategoryRef, type Currency, type ExpenseCategory } from "@/lib/expenses"
 
 export type StatementImportStatus =
   | "PROCESSING"
@@ -35,6 +35,41 @@ export interface StatementImport {
     cards: { id: string; label: string; lastFour: string | null; cardholderName: string; additional: boolean }[]
     cardholders: { id: string; name: string }[]
   }
+  /** What is left to review (ticket 07 adds `duplicates`). */
+  review?: { groups: ReviewGroup[] }
+}
+
+/** The Pending Review Expenses of one Merchant in an import. */
+export interface ReviewGroup {
+  /** null groups the lines whose Merchant couldn't be identified: never remembered. */
+  merchantKey: string | null
+  merchantName: string
+  total: Record<Currency, string>
+  /** The best guess, prefilled in the picker. */
+  category: ExpenseCategory
+  expenses: ReviewExpense[]
+}
+
+export interface ReviewExpense {
+  id: string
+  amount: string
+  currency: Currency
+  occurredAt: string
+  detail: string | null
+  category: ExpenseCategory
+}
+
+/** One group's decision, as `POST /api/statement-imports/:id/review` takes it. */
+export interface ReviewGroupDecision {
+  merchantKey: string | null
+  category: CategoryRef
+  remember: boolean
+  overrides: { expenseId: string; category: CategoryRef }[]
+}
+
+/** The review screen of an import. */
+export function reviewPath(statementImportId: string): string {
+  return `/gastos/importaciones/${statementImportId}`
 }
 
 // The API also sends `statement.upcomingInstallmentTotals`
@@ -70,7 +105,7 @@ export interface UpcomingInstallment {
 export const STATUS_POLL_INTERVAL_MS = 3000
 
 /** "28/11" from "2026-11-28". */
-function dayAndMonth(isoDate: string): string {
+export function dayAndMonth(isoDate: string): string {
   const [, month, day] = isoDate.split("-")
   return `${Number(day)}/${month}`
 }

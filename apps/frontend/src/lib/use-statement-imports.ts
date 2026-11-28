@@ -103,7 +103,13 @@ export function useStatementImports({
 
       const justImported = data.some((item) => {
         const before = knownStatuses.current.get(item.id)
-        return before !== undefined && before !== "COMPLETED" && item.status === "COMPLETED"
+        // Expenses are recorded when reading ends, whether or not some of
+        // them still need review.
+        return (
+          before !== undefined &&
+          before !== item.status &&
+          (item.status === "COMPLETED" || item.status === "READY_FOR_REVIEW")
+        )
       })
       // A failure on Minta's or the API's side gives its quota back.
       const justFailed = data.some(
