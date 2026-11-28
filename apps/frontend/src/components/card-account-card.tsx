@@ -39,7 +39,7 @@ export function CardAccountCard({ account, onRename, onDismiss }: CardAccountCar
   return (
     <article
       aria-labelledby={titleId}
-      className="flex flex-col rounded-xl bg-card text-card-foreground shadow-xs ring-1 ring-foreground/10 dark:shadow-none"
+      className="flex min-w-0 flex-col rounded-xl bg-card text-card-foreground shadow-xs ring-1 ring-foreground/10 dark:shadow-none"
     >
       <header className="flex flex-col gap-0.5 px-4 pt-3 pb-3 sm:px-5">
         <InlineNameEdit
@@ -66,7 +66,7 @@ export function CardAccountCard({ account, onRename, onDismiss }: CardAccountCar
             <li key={card.id} className="flex items-baseline justify-between gap-3 text-sm">
               <span className="flex min-w-0 items-baseline gap-2">
                 <span className="truncate font-medium">{card.label}</span>
-                {card.lastFour && <span className="font-mono text-xs text-muted-foreground">••{card.lastFour}</span>}
+                {card.lastFour && <span className="text-xs text-muted-foreground tabular-nums">••{card.lastFour}</span>}
               </span>
               <span className="flex shrink-0 items-baseline gap-2 text-muted-foreground">
                 <span className="max-w-40 truncate">{card.cardholder.name}</span>

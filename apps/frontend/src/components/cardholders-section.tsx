@@ -68,23 +68,26 @@ function CardholderRow({
         <span className="truncate text-sm font-medium">{cardholder.name}</span>
       </InlineNameEdit>
       {members && (
-        <div className="flex flex-col gap-1.5 sm:w-56 sm:shrink-0">
-          <Label htmlFor={selectId} className="text-xs text-muted-foreground">
-            Usuario de Minta
-          </Label>
-          <Select
-            id={selectId}
-            aria-label={`Usuario de Minta de ${cardholder.name}`}
-            value={cardholder.user?.id ?? ""}
-            onChange={(event) => void handleLink(event.target.value)}
-          >
-            <option value="">Sin vincular</option>
-            {members.map((member) => (
-              <option key={member.id} value={member.id}>
-                {member.name}
-              </option>
-            ))}
-          </Select>
+        <div className="flex flex-col gap-1.5 sm:items-end">
+          <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
+            <Label htmlFor={selectId} className="shrink-0 text-xs text-muted-foreground">
+              Usuario de Minta
+            </Label>
+            <Select
+              id={selectId}
+              aria-label={`Usuario de Minta de ${cardholder.name}`}
+              className="sm:w-48"
+              value={cardholder.user?.id ?? ""}
+              onChange={(event) => void handleLink(event.target.value)}
+            >
+              <option value="">Sin vincular</option>
+              {members.map((member) => (
+                <option key={member.id} value={member.id}>
+                  {member.name}
+                </option>
+              ))}
+            </Select>
+          </div>
           {linkError && (
             <p role="alert" className="text-xs text-destructive">
               No pudimos vincularlo. Probá otra vez.
