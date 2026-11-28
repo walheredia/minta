@@ -26,6 +26,20 @@ export interface Sample {
   name: string;
   source: StatementSource;
   expected: StatementExtraction;
+  /** "Cuotas a vencer" months the expected file marks `"soft": true` (see score.ts). */
+  softUpcomingMonths: string[];
+}
+
+/** Months of `upcomingInstallmentTotals` entries carrying the eval-only `"soft": true` marker. */
+function softUpcomingMonthsOf(raw: unknown): string[] {
+  const months = (raw as { upcomingInstallmentTotals?: unknown } | null)?.upcomingInstallmentTotals;
+  if (!Array.isArray(months)) return [];
+  return months
+    .filter((month: unknown): month is { month: string; soft: true } => {
+      const entry = month as { month?: unknown; soft?: unknown } | null;
+      return entry?.soft === true && typeof entry.month === 'string';
+    })
+    .map((month) => month.month);
 }
 
 const IMAGE_TYPES: Record<string, ImageMediaType> = {
@@ -91,13 +105,14 @@ export async function loadSamples(directory: string): Promise<LoadedSamples> {
       withoutExpected.push(name);
       continue;
     }
-    const parsed = statementExtractionSchema.safeParse(JSON.parse(raw));
+    const json: unknown = JSON.parse(raw);
+    const parsed = statementExtractionSchema.safeParse(json);
     if (!parsed.success) {
       throw new Error(
         `expected/${name}.json does not match the extraction schema:\n${parsed.error.message}`,
       );
     }
-    samples.push({ name, source, expected: parsed.data });
+    samples.push({ name, source, expected: parsed.data, softUpcomingMonths: softUpcomingMonthsOf(json) });
   }
   return { samples, withoutExpected };
 }

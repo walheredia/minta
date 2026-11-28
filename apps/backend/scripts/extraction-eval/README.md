@@ -29,7 +29,8 @@ An expected extraction has the extractor's schema (`statement-extraction.schema.
 
 - `category` is `null` on every line, because category ids differ per database. Categories aren't scored. The "category valid" metric only checks that Claude picked ids from the catalog it was given.
 - A `null` declared-total field (`balanceDue`, `previousBalance`, `payments`, `periodCharges`) means "not scored". Use it where the Statement is ambiguous.
-- `merchantName` isn't scored.
+- `merchantName` is free-form: it is only compared leniently, in a soft metric. `confident` is never scored.
+- A "cuotas a vencer" month can carry `"soft": true` (an eval-only marker the schema ignores) when a model may fairly miss it, e.g. a figure read from the legal text. Months with `includesLaterMonths: true` are soft anyway.
 
 Samples without an expected file are skipped with a warning.
 
@@ -79,13 +80,25 @@ It reports each metric per sample and overall. Overall figures add up hits and t
 | amount, currency, kind, date | paired lines | the field is equal |
 | installments | pairs where either side is INSTALLMENT | kind, number and count are all equal |
 | card | paired lines | the line resolves to the same Card (label plus last four), as `pipeline/cards-step.ts` resolves it |
-| cardholder | paired lines | the line resolves to the same Cardholder, exact after normalization, as the pipeline matches them |
-| cardholder~ | paired lines | same, but initials and missing names are accepted: a naming drift, not a wrong person |
+| cardholder | paired lines that resolve to a Card | the line resolves to the same Cardholder: equal after normalization, or one name's words a subset of the other's (a printed short name against the full one) |
+| cardholder~ | paired lines that resolve to a Card | same, but initials are accepted too: a naming drift, not a wrong person |
 | header | each sample | isStatement, issuer, account suffix, closing date and due date are equal |
 | declared totals | non-null expected total fields | the field is equal |
 | totals check | each Currency | the extracted charge lines add up to the expected charges (purchases + installments + taxes + interest + fees − refunds) |
-| cuotas a vencer | expected months, plus extra extracted months | month, ARS, USD and "includes later months" are equal |
+| cuotas a vencer | expected months, plus extra extracted months, except soft ones | month, ARS, USD and "includes later months" are equal |
 | category valid | extracted charge lines | the category id exists in the catalog |
+
+Soft metrics cover judgement calls. They are printed below the headline ones and never count in them:
+
+| Metric | Measured over | A hit when |
+| --- | --- | --- |
+| merchant name~ | paired lines | `merchantName` matches leniently (a prefix ignoring spaces and punctuation, or enough shared words) |
+| card network | expected Cards, found by label | the network is equal, ignoring case (bank cards like Naranja have no international network) |
+| cardholder exact | paired lines that resolve to a Card | the Cardholder is equal after normalization, as the pipeline matches them |
+| cardholder, no card | paired lines that resolve to no Card (payments, fees) | the Cardholder matches leniently |
+| cuotas a vencer, aggregated | soft months: "includes later months" or marked `"soft": true` | as for cuotas a vencer |
+
+Lines pair by `rawMerchant` leniently in the same way, so a two-row merchant read as one row (or the other way round) still pairs.
 
 After the metrics, the summary lists:
 
