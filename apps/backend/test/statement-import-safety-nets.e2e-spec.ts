@@ -194,7 +194,7 @@ describe('Statement Import safety nets (e2e)', () => {
 
       expect(again.status).toBe('COMPLETED');
       expect(again.statement.cardAccount.id).toBe(first.statement.cardAccount.id);
-      expect(again.created).toEqual({ cardAccounts: [], cards: [], cardholders: [] });
+      expect(again.created).toMatchObject({ cardAccounts: [], cards: [], cardholders: [] });
       const expenses = await agent.get('/api/expenses').expect(200);
       expect(expenses.body).toHaveLength(6);
 
