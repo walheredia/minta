@@ -14,6 +14,8 @@ import { apiFetch } from "@/lib/api-client"
 import { formatAmount, toCategoryRef, type CategoryChoice, type Currency } from "@/lib/expenses"
 import {
   dayAndMonth,
+  type DuplicateDecision,
+  type PossibleDuplicate,
   type ReviewExpense,
   type ReviewGroup,
   type ReviewGroupDecision,
@@ -26,6 +28,14 @@ const CURRENCIES: Currency[] = ["ARS", "USD"]
 const LOAD_FAILED_MESSAGE = "No pudimos cargar la importación."
 const SAVE_FAILED_MESSAGE = "No pudimos guardar la revisión. Probá otra vez."
 const MISSING_GROUP_CATEGORY_MESSAGE = "Elegí un tipo de gasto para cada comercio."
+const NOTHING_DECIDED_MESSAGE = "Elegí qué hacer con al menos un posible duplicado."
+
+type Keep = DuplicateDecision["keep"]
+
+/** Imported and hand-entered Expense ids identify a pair. */
+function pairKey(pair: PossibleDuplicate): string {
+  return `${pair.imported.id}:${pair.manual.id}`
+}
 
 /**
  * What the User decided for one Merchant group. A line override is
@@ -322,6 +332,147 @@ function ReviewGroupRow({ group, decision, invalid, onChange }: ReviewGroupRowPr
   )
 }
 
+interface DuplicateSideProps {
+  label: string
+  expense: ReviewExpense
+  removed?: boolean
+}
+
+/** One side of a possible duplicate: what it says, when, its type and amount. */
+function DuplicateSide({ label, expense, removed = false }: DuplicateSideProps) {
+  const labelId = `duplicate-side-${expense.id}`
+  return (
+    <div
+      role="group"
+      aria-labelledby={labelId}
+      className="flex min-w-0 flex-col gap-1 rounded-lg bg-muted/50 px-3.5 py-3"
+    >
+      <span id={labelId} className="truncate text-xs text-muted-foreground">
+        {label}
+      </span>
+      <div className="flex items-baseline justify-between gap-3">
+        <span
+          className={cn(
+            "min-w-0 truncate text-sm font-medium text-foreground",
+            removed && "text-muted-foreground line-through"
+          )}
+        >
+          {expense.detail ?? expense.category.name}
+        </span>
+        <span
+          className={cn(
+            "shrink-0 text-sm font-semibold text-foreground tabular-nums",
+            removed && "text-muted-foreground line-through"
+          )}
+        >
+          {formatAmount(expense.amount, expense.currency)}
+        </span>
+      </div>
+      <span className="truncate text-xs text-muted-foreground">
+        {shortDate(expense.occurredAt)} · {expense.category.name}
+        {removed && (
+          <>
+            {" · "}
+            <span className="font-medium text-destructive">Se va a borrar</span>
+          </>
+        )}
+      </span>
+    </div>
+  )
+}
+
+interface DuplicateRowProps {
+  pair: PossibleDuplicate
+  keep: Keep | undefined
+  onChange: (keep: Keep) => void
+}
+
+function DuplicateRow({ pair, keep, onChange }: DuplicateRowProps) {
+  const titleId = `duplicate-${pair.imported.id}-${pair.manual.id}`
+  const name = pair.imported.detail ?? pair.imported.category.name
+  const choices: { value: Keep; label: string }[] = [
+    { value: "IMPORTED", label: "Quedarme con el importado" },
+    { value: "BOTH", label: "Son distintos" },
+  ]
+  return (
+    <li>
+      <div role="group" aria-labelledby={titleId} className="flex flex-col gap-3 px-5 py-4">
+        <h3 id={titleId} className="sr-only">
+          Posible duplicado de {name}
+        </h3>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
+          <DuplicateSide label="Del resumen" expense={pair.imported} />
+          <DuplicateSide
+            label={`Cargado a mano por ${pair.manual.recordedBy.name}`}
+            expense={pair.manual}
+            removed={keep === "IMPORTED"}
+          />
+        </div>
+        <div className="grid grid-cols-1 gap-2 sm:flex sm:justify-end">
+          {choices.map((choice) => {
+            const selected = keep === choice.value
+            return (
+              <Button
+                key={choice.value}
+                type="button"
+                size="lg"
+                variant="outline"
+                aria-pressed={selected}
+                className={cn(
+                  "text-foreground",
+                  selected &&
+                    "border-primary bg-primary/10 hover:bg-primary/15 dark:border-primary dark:bg-primary/15 dark:hover:bg-primary/20"
+                )}
+                onClick={() => onChange(choice.value)}
+              >
+                {selected && <CircleCheck aria-hidden className="text-primary" />}
+                {choice.label}
+              </Button>
+            )
+          })}
+        </div>
+      </div>
+    </li>
+  )
+}
+
+interface DuplicatesSectionProps {
+  duplicates: PossibleDuplicate[]
+  decisions: Record<string, Keep>
+  onChange: (pair: PossibleDuplicate, keep: Keep) => void
+}
+
+/**
+ * "Posibles duplicados": imported Expenses that may repeat one entered by
+ * hand, each beside its hand-entered twin. Undecided pairs stay for later.
+ */
+function DuplicatesSection({ duplicates, decisions, onChange }: DuplicatesSectionProps) {
+  return (
+    <section aria-labelledby="duplicates-title" className="flex flex-col gap-3">
+      <div className="flex items-baseline justify-between gap-4">
+        <h2 id="duplicates-title" className="text-base font-semibold text-foreground">
+          Posibles duplicados
+        </h2>
+        <span className="text-xs text-muted-foreground">
+          {duplicates.length === 1 ? "1 gasto" : `${duplicates.length} gastos`}
+        </span>
+      </div>
+      <Card className="gap-0 py-0 shadow-xs dark:shadow-none">
+        <ul className="divide-y">
+          {duplicates.map((pair) => (
+            <DuplicateRow
+              key={pairKey(pair)}
+              pair={pair}
+              keep={decisions[pairKey(pair)]}
+              onChange={(keep) => onChange(pair, keep)}
+            />
+          ))}
+        </ul>
+      </Card>
+    </section>
+  )
+}
+
 function ReviewSkeleton() {
   return (
     <div aria-hidden className="flex flex-col gap-8">
@@ -387,14 +538,16 @@ function NotReadable({ statementImport }: { statementImport: StatementImport }) 
 
 /**
  * "Revisión de importación": the Statement's header and totals, what the
- * import added, and its Pending Review Expenses grouped by Merchant, each
+ * import added, its Pending Review Expenses grouped by Merchant, each
  * classified once with "Recordar para este comercio" on by default and
- * per-line overrides behind a disclosure.
+ * per-line overrides behind a disclosure, and its possible duplicates of
+ * hand-entered Expenses. Every decision goes in one "Guardar revisión" batch.
  */
 export function StatementImportReview({ statementImportId }: { statementImportId: string }) {
   const [load, setLoad] = useState<Load>({ state: "loading" })
   const [reloadKey, setReloadKey] = useState(0)
   const [decisions, setDecisions] = useState<Record<string, GroupDecision>>({})
+  const [duplicateDecisions, setDuplicateDecisions] = useState<Record<string, Keep>>({})
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
 
@@ -455,6 +608,8 @@ export function StatementImportReview({ statementImportId }: { statementImportId
 
   const { statementImport } = load
   const groups = statementImport.review?.groups ?? []
+  const duplicates = statementImport.review?.duplicates ?? []
+  const somethingToReview = groups.length > 0 || duplicates.length > 0
   const decisionOf = (group: ReviewGroup) => decisions[groupKey(group)] ?? initialDecision(group)
 
   if (!statementImport.statement) {
@@ -472,13 +627,21 @@ export function StatementImportReview({ statementImportId }: { statementImportId
       setSaveError(MISSING_GROUP_CATEGORY_MESSAGE)
       return
     }
+    const duplicateBatch: DuplicateDecision[] = duplicates.flatMap((pair) => {
+      const keep = duplicateDecisions[pairKey(pair)]
+      return keep ? [{ importedExpenseId: pair.imported.id, manualExpenseId: pair.manual.id, keep }] : []
+    })
+    if (groups.length === 0 && duplicateBatch.length === 0) {
+      setSaveError(NOTHING_DECIDED_MESSAGE)
+      return
+    }
     setSaving(true)
     setSaveError(null)
     try {
       const response = await apiFetch(`/api/statement-imports/${statementImportId}/review`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ groups: batch }),
+        body: JSON.stringify({ groups: batch, duplicates: duplicateBatch }),
       })
       if (!response.ok) {
         setSaveError(SAVE_FAILED_MESSAGE)
@@ -486,6 +649,7 @@ export function StatementImportReview({ statementImportId }: { statementImportId
       }
       const reviewed = (await response.json()) as StatementImport
       setDecisions({})
+      setDuplicateDecisions({})
       setLoad({ state: "ready", statementImport: reviewed })
     } catch {
       setSaveError(SAVE_FAILED_MESSAGE)
@@ -501,9 +665,9 @@ export function StatementImportReview({ statementImportId }: { statementImportId
       {/* Ticket 03: the totals-check warning (difference per Currency) goes
           here, right under the header. */}
 
-      {groups.length === 0 ? (
-        <AllClassified />
-      ) : (
+      {!somethingToReview && <AllClassified />}
+
+      {groups.length > 0 && (
         <section aria-labelledby="pending-title" className="flex flex-col gap-3">
           <div className="flex items-baseline justify-between gap-4">
             <h2 id="pending-title" className="text-base font-semibold text-foreground">
@@ -532,12 +696,20 @@ export function StatementImportReview({ statementImportId }: { statementImportId
         </section>
       )}
 
-      {/* Ticket 07: the "Posibles duplicados" section goes here, after the
-          groups; its decisions join the same "Guardar revisión" batch. */}
+      {duplicates.length > 0 && (
+        <DuplicatesSection
+          duplicates={duplicates}
+          decisions={duplicateDecisions}
+          onChange={(pair, keep) => {
+            setDuplicateDecisions((previous) => ({ ...previous, [pairKey(pair)]: keep }))
+            if (saveError === NOTHING_DECIDED_MESSAGE) setSaveError(null)
+          }}
+        />
+      )}
 
       <ImportNews statementImport={statementImport} />
 
-      {groups.length > 0 && (
+      {somethingToReview && (
         <div className="sticky bottom-0 z-10 -mx-4 mt-auto flex flex-col gap-3 border-t bg-background/90 px-4 py-3 backdrop-blur sm:static sm:mx-0 sm:border-t-0 sm:bg-transparent sm:px-0 sm:py-0 sm:backdrop-blur-none">
           {saveError && <ErrorMessage message={saveError} />}
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">

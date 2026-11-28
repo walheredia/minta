@@ -144,6 +144,15 @@ Rules:
 - Edit happens inline in the row, with the same fields in the same order as the add form; from `sm` they sit on one line when they fit and wrap onto a second line otherwise. The add form lives beside the list on desktop (sticky right column) and above it on mobile.
 - Destructive actions confirm inline or in a dialog; the confirm button uses `variant="destructive"`.
 
+### Side-by-side decision (pairs)
+
+Used when the User decides between two records that may be the same thing (e.g. "Posibles duplicados" in an import's review).
+
+- One row per pair inside the section's list surface. The two records sit side by side from `sm` (two equal columns) and stacked below it, each on an inset `bg-muted/50 rounded-lg` area: a `text-xs` muted label saying where it comes from ("Del resumen", "Cargado a mano por Ana"), the description and amount on one line (amount right, `tabular-nums`), date · category muted beneath.
+- The choices sit under the pair as `h-10` outline buttons with `aria-pressed`, full-width stacked on mobile, right-aligned from `sm`. The chosen one gets a `border-primary bg-primary/10` fill and a `CircleCheck` icon (state is never color alone).
+- What a choice will do shows on the record it affects before saving: a record that will be deleted is struck through in muted text with "Se va a borrar" in `text-destructive` (full contrast, no opacity fades).
+- Decisions join the screen's single save action; undecided pairs stay for later.
+
 ### Search-as-you-type (combobox)
 
 Used for picking a record from a large server-side set (e.g. "Tipo de gasto").

@@ -35,8 +35,25 @@ export interface StatementImport {
     cards: { id: string; label: string; lastFour: string | null; cardholderName: string; additional: boolean }[]
     cardholders: { id: string; name: string }[]
   }
-  /** What is left to review (ticket 07 adds `duplicates`). */
-  review?: { groups: ReviewGroup[] }
+  /** What is left to review. */
+  review?: { groups: ReviewGroup[]; duplicates: PossibleDuplicate[] }
+}
+
+/**
+ * An imported Expense with the same amount and Currency as a hand-entered
+ * one of the Household, dated within 3 days.
+ */
+export interface PossibleDuplicate {
+  imported: ReviewExpense
+  manual: ReviewExpense & { recordedBy: { id: string; name: string } }
+}
+
+/** One possible duplicate's decision, as the review batch takes it. */
+export interface DuplicateDecision {
+  importedExpenseId: string
+  manualExpenseId: string
+  /** IMPORTED deletes the hand-entered Expense; BOTH keeps the two. */
+  keep: "IMPORTED" | "BOTH"
 }
 
 /** The Pending Review Expenses of one Merchant in an import. */
@@ -137,7 +154,8 @@ function cardName(card: StatementImport["created"]["cards"][number]): string {
 
 /**
  * What the import added besides Expenses, in one line: new Card Accounts,
- * Cards and Cardholders, and refunds that were listed but not recorded.
+ * Cards and Cardholders, refunds that were listed but not recorded, and
+ * possible duplicates of hand-entered Expenses.
  */
 export function importNews(statementImport: StatementImport): string[] {
   const { created, summary } = statementImport
@@ -161,6 +179,13 @@ export function importNews(statementImport: StatementImport): string[] {
     news.push(`Una devolución de ${formatAmount(refunds[0].amount, refunds[0].currency)} no se cargó como gasto`)
   } else if (refunds.length > 1) {
     news.push(`${refunds.length} devoluciones no se cargaron como gastos`)
+  }
+
+  const duplicates = statementImport.review?.duplicates.length ?? 0
+  if (duplicates === 1) {
+    news.push("1 gasto puede estar repetido con uno cargado a mano")
+  } else if (duplicates > 1) {
+    news.push(`${duplicates} gastos pueden estar repetidos con otros cargados a mano`)
   }
 
   return news
