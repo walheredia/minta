@@ -203,6 +203,17 @@ export class ExpensesService {
   async remove(userId: string, id: string) {
     await this.findInHouseholdOrThrow(userId, id);
 
-    await this.prisma.expense.delete({ where: { id } });
+    // Deleting either side of a possible duplicate drops the pair, which may
+    // leave its import with nothing to review.
+    await this.prisma.$transaction(async (tx) => {
+      const duplicates = await tx.possibleDuplicate.findMany({
+        where: { OR: [{ manualExpenseId: id }, { importedExpenseId: id }] },
+        select: { statementImportId: true },
+      });
+      await tx.expense.delete({ where: { id } });
+      for (const statementImportId of new Set(duplicates.map((duplicate) => duplicate.statementImportId))) {
+        await completeIfReviewed(tx, statementImportId);
+      }
+    });
   }
 }

@@ -4,6 +4,7 @@ import { householdIdOf } from '../../households/household-of.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { statementImportWithResult, toStatementImportResponse } from '../statement-import-response.js';
 import { rememberMerchantRule } from './merchant-rules.js';
+import { resolveDuplicates } from './review-duplicates.js';
 import type { ReviewImportDto } from './review-import.schema.js';
 import { completeIfReviewed } from './review-status.js';
 
@@ -11,7 +12,8 @@ import { completeIfReviewed } from './review-status.js';
  * The review of a Statement Import (spec, "Revisión de importación"): the
  * User classifies its Pending Review Expenses one Merchant group at a time,
  * overrides single lines, and decides whether each group's category becomes
- * the Household's Merchant Rule.
+ * the Household's Merchant Rule, and settles possible duplicates of
+ * hand-entered Expenses.
  */
 @Injectable()
 export class StatementImportReviewService {
@@ -60,6 +62,7 @@ export class StatementImportReviewService {
         }
       }
 
+      await resolveDuplicates(tx, id, dto.duplicates);
       await completeIfReviewed(tx, id);
     });
 

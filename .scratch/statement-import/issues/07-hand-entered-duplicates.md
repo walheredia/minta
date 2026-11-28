@@ -4,10 +4,10 @@
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Candidates computed during import and returned with the import result; their presence keeps the import READY_FOR_REVIEW
-- [ ] Review payload resolves duplicates with keep IMPORTED (hand-entered Expense deleted) or BOTH
-- [ ] e2e at the HTTP seam; component test of the duplicates section
-- [ ] Follows DESIGN.md (Lists of records, States); all states designed: loading, empty, error, success
-- [ ] Passes the ui-design visual loop at 390px and 1440px, light and dark
+- [x] Candidates computed during import and returned with the import result; their presence keeps the import READY_FOR_REVIEW
+- [x] Review payload resolves duplicates with keep IMPORTED (hand-entered Expense deleted) or BOTH
+- [x] e2e at the HTTP seam; component test of the duplicates section
+- [x] Follows DESIGN.md (Lists of records, States); all states designed: loading, empty, error, success
+- [x] Passes the ui-design visual loop at 390px and 1440px, light and dark

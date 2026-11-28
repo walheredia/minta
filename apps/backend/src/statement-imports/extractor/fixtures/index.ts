@@ -324,6 +324,28 @@ export const STATEMENT_FIXTURES: Record<string, StatementFixture> = {
   ]),
 
   /**
+   * A Statement Claude is sure about, for the possible duplicates of
+   * hand-entered Expenses (ticket 07): nothing is pending, so only
+   * duplicate candidates can keep it in review.
+   */
+  'duplicates-visa-macro-2026-10': reviewFixture('2026-10-25', '2026-11-07', [
+    line({
+      date: '2026-10-06',
+      rawMerchant: 'COTO SUC 045 00012345',
+      merchantName: 'Coto',
+      amount: '40000.00',
+      category: 'Supermercado',
+    }),
+    line({
+      date: '2026-10-12',
+      rawMerchant: 'YPF ESTACION 0021',
+      merchantName: 'YPF',
+      amount: '30000.00',
+      category: 'Combustible',
+    }),
+  ]),
+
+  /**
    * The Galicia account's next Statement, read with lines missing: its lines
    * don't add up to what it declares. ARS prints its period charges itself;
    * USD's come from balance due - previous balance + payments.

@@ -7,6 +7,7 @@ import {
 } from '../extractor/statement-extractor.js';
 import { upsertCards } from './cards-step.js';
 import { refuseDuplicateStatement } from './duplicate-statement-step.js';
+import { flagPossibleDuplicates } from './duplicates-step.js';
 import { extractStatement } from './extract-step.js';
 import { finishImport } from './finish-step.js';
 import type { ImportContext } from './import-context.js';
@@ -30,7 +31,8 @@ import { recordLines } from './lines-step.js';
  *      Installment reconciliation ............ installments-step.ts
  * 9.   Missing installments .................. installments-step.ts
  * 10.  Future installments ................... installments-step.ts
- * 11.  Duplicates and totals check ........... (tickets 07, 03)
+ * 11.  Possible duplicates ................... duplicates-step.ts
+ *      Totals check .......................... ../totals-check.ts (computed on read)
  * 12.  Finish ................................ finish-step.ts
  *
  * Extraction runs outside any transaction (it can take minutes); everything
@@ -67,6 +69,7 @@ export class StatementImportPipeline implements OnApplicationShutdown {
           await refuseDuplicateStatement(tx, context, extracted.extraction, cards.cardAccountId);
           const charges = await recordLines(tx, context, extracted, cards);
           await reconcileInstallments(tx, context, extracted.extraction, cards);
+          await flagPossibleDuplicates(tx, context);
           await finishImport(tx, context, extracted.extraction, cards, charges);
         },
         { timeout: 30_000 },

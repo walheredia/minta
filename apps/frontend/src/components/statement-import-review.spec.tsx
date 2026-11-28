@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { StatementImportReview } from "./statement-import-review"
 import type { ExpenseCategory } from "@/lib/expenses"
-import type { ReviewGroup, StatementImport } from "@/lib/statement-imports"
+import type { PossibleDuplicate, ReviewGroup, StatementImport } from "@/lib/statement-imports"
 
 const push = vi.fn()
 
@@ -40,10 +40,43 @@ const kiosco: ReviewGroup = {
   ],
 }
 
-function anImport(groups: ReviewGroup[], overrides: Partial<StatementImport> = {}): StatementImport {
+const supermercado: ExpenseCategory = { id: "cat_super", name: "Supermercado", source: "SYSTEM" }
+const combustible: ExpenseCategory = { id: "cat_nafta", name: "Combustible", source: "SYSTEM" }
+
+const cotoDuplicate: PossibleDuplicate = {
+  imported: { id: "exp_coto", amount: "40000", currency: "ARS", occurredAt: "2026-11-06T00:00:00.000Z", detail: "Coto", category: supermercado },
+  manual: {
+    id: "exp_super",
+    amount: "40000",
+    currency: "ARS",
+    occurredAt: "2026-11-08T00:00:00.000Z",
+    detail: "Súper del sábado",
+    category: otros,
+    recordedBy: { id: "usr_ana", name: "Ana" },
+  },
+}
+
+const naftaDuplicate: PossibleDuplicate = {
+  imported: { id: "exp_ypf", amount: "30000", currency: "ARS", occurredAt: "2026-11-12T00:00:00.000Z", detail: "YPF", category: combustible },
+  manual: {
+    id: "exp_nafta",
+    amount: "30000",
+    currency: "ARS",
+    occurredAt: "2026-11-15T00:00:00.000Z",
+    detail: "Nafta",
+    category: combustible,
+    recordedBy: { id: "usr_ana", name: "Ana" },
+  },
+}
+
+function anImport(
+  groups: ReviewGroup[],
+  overrides: Partial<StatementImport> = {},
+  duplicates: PossibleDuplicate[] = []
+): StatementImport {
   return {
     id: "imp_1",
-    status: groups.length > 0 ? "READY_FOR_REVIEW" : "COMPLETED",
+    status: groups.length > 0 || duplicates.length > 0 ? "READY_FOR_REVIEW" : "COMPLETED",
     kind: "PDF",
     imageCount: 0,
     fileName: "resumen-macro.pdf",
@@ -64,7 +97,7 @@ function anImport(groups: ReviewGroup[], overrides: Partial<StatementImport> = {
     created: { cardAccounts: [], cards: [], cardholders: [] },
     totalsCheck: null,
     undoneAt: null,
-    review: { groups },
+    review: { groups, duplicates },
     ...overrides,
   }
 }
@@ -137,6 +170,7 @@ describe("StatementImportReview", () => {
         { merchantKey: "MERCADOLIBRE", category: { source: "SYSTEM", id: "cat_elec" }, remember: true, overrides: [] },
         { merchantKey: "KIOSCO EL PATO", category: { source: "SYSTEM", id: "cat_otros" }, remember: true, overrides: [] },
       ],
+      duplicates: [],
     })
   })
 
@@ -222,6 +256,83 @@ describe("StatementImportReview", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos guardar la revisión. Probá otra vez.")
     expect(await groupNamed("Kiosco El Pato")).toBeInTheDocument()
+  })
+
+  describe("possible duplicates", () => {
+    it("shows each imported Expense beside the hand-entered one it may repeat", async () => {
+      serve({ "/api/statement-imports/imp_1": () => jsonResponse(200, anImport([], {}, [cotoDuplicate])) })
+
+      render(<StatementImportReview statementImportId="imp_1" />)
+
+      expect(await screen.findByRole("heading", { name: "Posibles duplicados" })).toBeInTheDocument()
+      const pair = await groupNamed("Posible duplicado de Coto")
+      const imported = within(pair).getByRole("group", { name: "Del resumen" })
+      expect(imported).toHaveTextContent("Coto")
+      expect(imported).toHaveTextContent(/6 nov/)
+      expect(imported).toHaveTextContent("Supermercado")
+      expect(imported).toHaveTextContent(/40\.000,00/)
+      const manual = within(pair).getByRole("group", { name: "Cargado a mano por Ana" })
+      expect(manual).toHaveTextContent("Súper del sábado")
+      expect(manual).toHaveTextContent(/8 nov/)
+      expect(manual).toHaveTextContent(/40\.000,00/)
+      expect(screen.queryByText("Todo clasificado")).not.toBeInTheDocument()
+    })
+
+    it("saves which pairs keep the imported Expense and which are different, leaving the rest for later", async () => {
+      serve({
+        "/api/statement-imports/imp_1/review": () => jsonResponse(200, anImport([], {}, [])),
+        "/api/statement-imports/imp_1": () =>
+          jsonResponse(200, anImport([], {}, [cotoDuplicate, naftaDuplicate])),
+      })
+      render(<StatementImportReview statementImportId="imp_1" />)
+      const coto = await groupNamed("Posible duplicado de Coto")
+
+      fireEvent.click(within(coto).getByRole("button", { name: "Quedarme con el importado" }))
+      fireEvent.click(screen.getByRole("button", { name: "Guardar revisión" }))
+
+      expect(await screen.findByText("Todo clasificado")).toBeInTheDocument()
+      expect(postedBody()).toEqual({
+        groups: [],
+        duplicates: [{ importedExpenseId: "exp_coto", manualExpenseId: "exp_super", keep: "IMPORTED" }],
+      })
+    })
+
+    it("marks the hand-entered Expense that will be deleted, and lets the User change their mind", async () => {
+      serve({
+        "/api/statement-imports/imp_1/review": () => jsonResponse(200, anImport([], {}, [])),
+        "/api/statement-imports/imp_1": () => jsonResponse(200, anImport([], {}, [cotoDuplicate])),
+      })
+      render(<StatementImportReview statementImportId="imp_1" />)
+      const pair = await groupNamed("Posible duplicado de Coto")
+      const keepImported = within(pair).getByRole("button", { name: "Quedarme con el importado" })
+      const different = within(pair).getByRole("button", { name: "Son distintos" })
+
+      fireEvent.click(keepImported)
+      expect(keepImported).toHaveAttribute("aria-pressed", "true")
+      expect(within(pair).getByText("Se va a borrar")).toBeInTheDocument()
+
+      fireEvent.click(different)
+      expect(different).toHaveAttribute("aria-pressed", "true")
+      expect(keepImported).toHaveAttribute("aria-pressed", "false")
+      expect(within(pair).queryByText("Se va a borrar")).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole("button", { name: "Guardar revisión" }))
+
+      await waitFor(() => expect(reviewPosts()).toHaveLength(1))
+      expect(postedBody().duplicates).toEqual([
+        { importedExpenseId: "exp_coto", manualExpenseId: "exp_super", keep: "BOTH" },
+      ])
+    })
+
+    it("asks for a decision before saving when only duplicates are left", async () => {
+      serve({ "/api/statement-imports/imp_1": () => jsonResponse(200, anImport([], {}, [cotoDuplicate])) })
+      render(<StatementImportReview statementImportId="imp_1" />)
+      await groupNamed("Posible duplicado de Coto")
+
+      fireEvent.click(screen.getByRole("button", { name: "Guardar revisión" }))
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("Elegí qué hacer con al menos un posible duplicado.")
+      expect(reviewPosts()).toHaveLength(0)
+    })
   })
 
   describe("totals check", () => {

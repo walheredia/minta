@@ -173,6 +173,21 @@ describe("StatementImportCards", () => {
     expect(within(card).queryByRole("button", { name: /ocultar/i })).not.toBeInTheDocument()
   })
 
+  it("says how many possible duplicates of hand-entered Expenses an import has", () => {
+    const side = { amount: "40000", currency: "ARS" as const, occurredAt: "2026-11-06T00:00:00.000Z", detail: "Coto", category: { id: "c", name: "Supermercado", source: "SYSTEM" as const } }
+    const pair = (n: number) => ({
+      imported: { ...side, id: `imp_exp_${n}` },
+      manual: { ...side, id: `man_exp_${n}`, recordedBy: { id: "usr_ana", name: "Ana" } },
+    })
+    renderCards([
+      { ...completed, id: "one", status: "READY_FOR_REVIEW", review: { groups: [], duplicates: [pair(1)] } },
+      { ...completed, id: "two", status: "READY_FOR_REVIEW", review: { groups: [], duplicates: [pair(1), pair(2)] } },
+    ])
+
+    expect(screen.getByText("1 gasto puede estar repetido con uno cargado a mano")).toBeInTheDocument()
+    expect(screen.getByText("2 gastos pueden estar repetidos con otros cargados a mano")).toBeInTheDocument()
+  })
+
   it("stacks one card per import", () => {
     renderCards([anImport({ id: "a" }), completed])
 

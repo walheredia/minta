@@ -1,4 +1,5 @@
 import { Prisma } from '../generated/prisma/client.js';
+import { possibleDuplicatesInclude, reviewDuplicatesOf } from './review/review-duplicates.js';
 import { reviewExpenseSelect, reviewGroupsOf } from './review/review-groups.js';
 import { totalsCheckOf } from './totals-check.js';
 import { toUpcomingInstallmentResponse, upcomingInstallmentOrder } from './upcoming-installment-response.js';
@@ -16,6 +17,7 @@ export const statementImportWithResult = {
     lines: { where: { kind: 'REFUND' as const }, orderBy: [{ date: 'asc' as const }, { id: 'asc' as const }] },
     expenses: { select: reviewExpenseSelect },
     createdUpcomingInstallments: { orderBy: upcomingInstallmentOrder },
+    possibleDuplicates: possibleDuplicatesInclude,
   },
 } satisfies Prisma.StatementImportDefaultArgs;
 
@@ -47,8 +49,8 @@ export function cardAccountDisplayName(account: {
 /**
  * API shape of a Statement Import: its status for the status cards and,
  * once the Statement was read, its result. Later tickets add the totals
- * check (03), review groups (04), Upcoming Installments (05) and duplicate
- * candidates (07) here.
+ * check (03), review groups (04), Upcoming Installments (05) and possible
+ * duplicates (07) here.
  */
 export function toStatementImportResponse(statementImport: StatementImportWithResult) {
   const { cardAccount } = statementImport;
@@ -95,9 +97,12 @@ export function toStatementImportResponse(statementImport: StatementImportWithRe
           })),
         }
       : null,
-    // Pending Review Expenses grouped by Merchant (ticket 04). Ticket 07 adds
-    // `duplicates` beside `groups`.
-    review: { groups: reviewGroupsOf(statementImport.expenses) },
+    // Pending Review Expenses grouped by Merchant, and the unresolved
+    // possible duplicates of hand-entered Expenses.
+    review: {
+      groups: reviewGroupsOf(statementImport.expenses),
+      duplicates: reviewDuplicatesOf(statementImport.possibleDuplicates),
+    },
     totalsCheck: extracted ? totalsCheckOf(statementImport) : null,
     undoneAt: statementImport.undoneAt,
     created: {
