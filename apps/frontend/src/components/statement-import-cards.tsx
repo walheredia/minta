@@ -115,7 +115,7 @@ function ImportCard({ statementImport, onDismiss, onRetry }: { statementImport: 
             ))}
             <Link
               href={reviewPath(id)}
-              className={cn(buttonVariants({ variant: "outline" }), "mt-2 h-10 self-start pointer-fine:h-8")}
+              className={cn(buttonVariants({ variant: "outline" }), "mt-2 h-10 self-start text-foreground pointer-fine:h-8")}
             >
               Revisar
             </Link>

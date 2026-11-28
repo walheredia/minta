@@ -114,7 +114,7 @@ function TotalTile({ currency, total }: { currency: Currency; total: string }) {
     <Card className="gap-2 px-5 py-4 shadow-xs dark:shadow-none">
       <div className="flex items-center justify-between">
         <span className="text-xs font-medium tracking-wider text-muted-foreground uppercase">
-          {currency === "ARS" ? "Importado en pesos" : "Importado en dólares"}
+          {currency === "ARS" ? "En pesos" : "En dólares"}
         </span>
         <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">{currency}</span>
       </div>

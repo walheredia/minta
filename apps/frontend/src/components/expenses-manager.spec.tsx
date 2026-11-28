@@ -214,6 +214,21 @@ describe("ExpensesManager", () => {
       )
     })
 
+    it("brings the User back to the oldest import with pending Expenses", async () => {
+      routeFetch({
+        "GET /api/expenses": [jsonResponse(200, expenses)],
+        [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
+        "GET /api/expenses/pending-review/count": [jsonResponse(200, { count: 4, statementImportId: "imp_old" })],
+      })
+
+      render(<ExpensesManager viewerId="user_1" />)
+
+      expect(await screen.findByRole("link", { name: /tenés 4 gastos por revisar/i })).toHaveAttribute(
+        "href",
+        "/gastos/importaciones/imp_old"
+      )
+    })
+
     it("shows why an upload was refused", async () => {
       routeFetch({
         "GET /api/expenses": [jsonResponse(200, expenses)],

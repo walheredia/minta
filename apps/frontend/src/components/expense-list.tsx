@@ -225,7 +225,7 @@ function PersonChip({ expense, viewerId }: { expense: Expense; viewerId: string 
 // Review"). Told by text, not color alone.
 function PendingReviewBadge() {
   return (
-    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-1.5 leading-4 font-medium text-primary ring-1 ring-primary/20">
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-1.5 py-0.5 text-xs leading-4 font-medium text-primary ring-1 ring-primary/20">
       <CircleDot aria-hidden className="size-3" />
       Por revisar
     </span>
@@ -359,11 +359,11 @@ export function ExpenseList({
                 ) : (
                   <div className="flex flex-col gap-3 px-5 py-3.5 transition-colors hover:bg-muted/40">
                     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
-                      <span className="col-start-1 row-start-1 truncate text-sm font-medium text-foreground">
-                        {expense.category.name}
+                      <span className="col-start-1 row-start-1 flex min-w-0 items-center gap-2">
+                        <span className="truncate text-sm font-medium text-foreground">{expense.category.name}</span>
+                        {expense.pendingReview && <PendingReviewBadge />}
                       </span>
                       <span className="col-start-1 row-start-2 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-                        {expense.pendingReview && <PendingReviewBadge />}
                         <PersonChip expense={expense} viewerId={viewerId} />
                         {expense.detail && (
                           <>

@@ -185,6 +185,8 @@ export function ExpensesManager({ viewerId, importPollIntervalMs }: ExpensesMana
             </p>
           )}
 
+          {/* Counts across every import, so it stays even beside a "Lista
+              para revisar" status card (spec, Gastos). */}
           <PendingReviewNotice refreshKey={pendingReviewKey} />
 
           <ExpenseList
