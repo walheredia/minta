@@ -48,6 +48,11 @@ export class StatementImportsController {
       : this.statementImports.findRecent(request.user!.id);
   }
 
+  @Get('quota')
+  quota(@Req() request: RequestWithUser) {
+    return this.statementImports.quotaUsage(request.user!.id);
+  }
+
   @Get(':id')
   findOne(@Param('id') id: string, @Req() request: RequestWithUser) {
     return this.statementImports.findOne(request.user!.id, id);
@@ -58,6 +63,11 @@ export class StatementImportsController {
   @HttpCode(204)
   async undo(@Param('id') id: string, @Req() request: RequestWithUser) {
     await this.statementImports.undo(request.user!.id, id);
+  }
+
+  @Post(':id/retry')
+  retry(@Param('id') id: string, @Req() request: RequestWithUser) {
+    return this.statementImports.retry(request.user!.id, id);
   }
 
   @Post(':id/dismiss')

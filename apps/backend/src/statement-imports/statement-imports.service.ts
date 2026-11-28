@@ -7,6 +7,7 @@ import {
 import { householdIdOf } from '../households/household-of.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { alreadyImportedMessage, liveImport } from './earlier-import.js';
+import { StatementImportQuota } from './import-quota.js';
 import { StatementImportPipeline } from './pipeline/import-pipeline.js';
 import { undoInstallments } from './pipeline/installments-step.js';
 import {
@@ -29,6 +30,7 @@ export class StatementImportsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly pipeline: StatementImportPipeline,
+    private readonly quota: StatementImportQuota,
   ) {}
 
   /**
@@ -41,6 +43,14 @@ export class StatementImportsService {
     const groups = groupUploads(files);
 
     const householdId = await householdIdOf(this.prisma, userId);
+    // The whole batch must fit in what's left: one per PDF import, one per image.
+    await this.quota.assertAvailable(householdId, {
+      pdf: groups.filter((group) => group.source.kind === 'PDF').length,
+      images: groups.reduce(
+        (total, group) => total + (group.source.kind === 'IMAGES' ? group.imageCount : 0),
+        0,
+      ),
+    });
     await this.refuseDuplicateFiles(householdId, groups);
     const created = [];
     for (const group of groups) {
@@ -156,6 +166,28 @@ export class StatementImportsService {
       await undoInstallments(tx, id);
       await tx.statementImport.update({ where: { id }, data: { undoneAt: new Date() } });
     });
+  }
+
+  /** `{ pdf, images, resetsOn }`: what the Household spent of this month's quota. */
+  async quotaUsage(userId: string) {
+    return this.quota.usage(await householdIdOf(this.prisma, userId));
+  }
+
+  /**
+   * Re-running a FAILED import needs its file, which is never kept (ADR
+   * 0008): the answer is always a 409 and the UI re-opens the picker.
+   */
+  async retry(userId: string, id: string): Promise<never> {
+    const householdId = await householdIdOf(this.prisma, userId);
+    const statementImport = await this.prisma.statementImport.findFirst({
+      where: { id, householdId },
+      select: { status: true },
+    });
+    if (!statementImport) throw new NotFoundException();
+    if (statementImport.status !== 'FAILED') {
+      throw new ConflictException('Esta importación no falló.');
+    }
+    throw new ConflictException('No guardamos el archivo: volvé a subir el resumen.');
   }
 
   /** Hides a finished import's status card. */

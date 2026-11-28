@@ -3,9 +3,15 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { apiFetch } from "@/lib/api-client"
 import { prepareStatementFiles } from "@/lib/statement-files"
-import { STATUS_POLL_INTERVAL_MS, type StatementImport } from "@/lib/statement-imports"
+import {
+  quotaNotice,
+  STATUS_POLL_INTERVAL_MS,
+  type ImportQuota,
+  type StatementImport,
+} from "@/lib/statement-imports"
 
 const ACTIVE_IMPORTS_URL = "/api/statement-imports?active=true"
+const QUOTA_URL = "/api/statement-imports/quota"
 const NOTE_SEEN_KEY = "minta:statement-import-note-seen"
 
 const UPLOAD_FAILED_MESSAGE = "No pudimos subir el resumen. Probá otra vez."
@@ -66,6 +72,7 @@ export function useStatementImports({
   const [imports, setImports] = useState<StatementImport[]>([])
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
+  const [quota, setQuota] = useState<ImportQuota | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const knownStatuses = useRef(new Map<string, StatementImport["status"]>())
   const onImportedRef = useRef(onImported)
@@ -77,6 +84,17 @@ export function useStatementImports({
   // shows it if this browser never imported.
   const noteSeen = useSyncExternalStore(subscribeToNote, readNoteSeen, () => true)
 
+  // The quota line is secondary too: when it can't load, nothing is shown
+  // and the backend still refuses uploads over the limit.
+  const refreshQuota = useCallback(async () => {
+    try {
+      const response = await apiFetch(QUOTA_URL)
+      if (response.ok) setQuota((await response.json()) as ImportQuota)
+    } catch {
+      // Keep the last known quota.
+    }
+  }, [])
+
   const refresh = useCallback(async () => {
     try {
       const response = await apiFetch(ACTIVE_IMPORTS_URL)
@@ -87,19 +105,25 @@ export function useStatementImports({
         const before = knownStatuses.current.get(item.id)
         return before !== undefined && before !== "COMPLETED" && item.status === "COMPLETED"
       })
+      // A failure on Minta's or the API's side gives its quota back.
+      const justFailed = data.some(
+        (item) => item.status === "FAILED" && knownStatuses.current.get(item.id) === "PROCESSING"
+      )
       knownStatuses.current = new Map(data.map((item) => [item.id, item.status]))
       setImports(data)
       if (justImported) onImportedRef.current()
+      if (justFailed) void refreshQuota()
     } catch {
       // Status cards are secondary: keep the last known state and retry on the next poll.
     }
-  }, [])
+  }, [refreshQuota])
 
   useEffect(() => {
-    // Initial load of the status cards; setState happens after the fetch resolves.
+    // Initial load of the status cards and the quota; setState happens after the fetches resolve.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void refresh()
-  }, [refresh])
+    void refreshQuota()
+  }, [refresh, refreshQuota])
 
   const anyProcessing = imports.some((item) => item.status === "PROCESSING")
   useEffect(() => {
@@ -122,6 +146,16 @@ export function useStatementImports({
       const form = new FormData()
       prepared.files.forEach((file) => form.append("files", file))
       const response = await apiFetch("/api/statement-imports", { method: "POST", body: form })
+      if (response.status === 429) {
+        const body = (await response.json().catch(() => ({}))) as { message?: unknown; quota?: ImportQuota }
+        if (body.quota) setQuota(body.quota)
+        // At the limit the quota line already says it; say it twice only when
+        // the upload was refused for asking more than what's left.
+        if (!body.quota || !quotaNotice(body.quota)?.exhausted) {
+          setUploadError(typeof body.message === "string" ? body.message : UPLOAD_FAILED_MESSAGE)
+        }
+        return
+      }
       if (!response.ok) {
         setUploadError(await errorMessageOf(response))
         return
@@ -132,6 +166,7 @@ export function useStatementImports({
       setUploadError(OFFLINE_MESSAGE)
     } finally {
       setUploading(false)
+      void refreshQuota()
     }
   }
 
@@ -160,5 +195,16 @@ export function useStatementImports({
     inputRef.current?.click()
   }
 
-  return { imports, uploading, uploadError, showNote: !noteSeen, inputRef, upload, dismiss, undo, openPicker }
+  return {
+    imports,
+    uploading,
+    uploadError,
+    showNote: !noteSeen,
+    quotaNotice: quota ? quotaNotice(quota) : null,
+    inputRef,
+    upload,
+    dismiss,
+    undo,
+    openPicker,
+  }
 }
