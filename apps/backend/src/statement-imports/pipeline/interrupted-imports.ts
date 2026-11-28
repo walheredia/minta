@@ -5,7 +5,8 @@ import { FAILURE_REASONS } from './import-failure.js';
 /**
  * Imports run inside the backend process (ADR 0001) and their files live only
  * in memory (ADR 0008), so an import still PROCESSING when the backend starts
- * was cut short by a restart and can never finish. At startup they become
+ * was cut short by a restart and can never finish. The same goes for one
+ * waiting in NEEDS_PASSWORD: its encrypted PDF was only held in memory. At startup they become
  * FAILED without spending quota; the User retries by uploading the file again.
  */
 @Injectable()
@@ -16,7 +17,7 @@ export class InterruptedImports implements OnApplicationBootstrap {
 
   async onApplicationBootstrap(): Promise<void> {
     const { count } = await this.prisma.statementImport.updateMany({
-      where: { status: 'PROCESSING' },
+      where: { status: { in: ['PROCESSING', 'NEEDS_PASSWORD'] } },
       data: {
         status: 'FAILED',
         failureReason: FAILURE_REASONS.interrupted,
