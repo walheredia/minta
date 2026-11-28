@@ -4,11 +4,11 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Encrypted PDFs are first opened with an empty password (permissions-only encryption, as in 2 of the 3 real samples) and decrypted before extraction; only when that fails do they go to NEEDS_PASSWORD before any extractor call
-- [ ] POST /api/statement-imports/:id/password resumes the import; a wrong password keeps NEEDS_PASSWORD with an error
-- [ ] Password never persisted or logged; the decrypted bytes only live in memory for the extraction
-- [ ] Unit test with a password-protected PDF generated in the test (right and wrong password); e2e at the HTTP seam
-- [ ] Follows DESIGN.md (Async job status card, Controls); all states designed: loading, empty, error, success
-- [ ] Passes the ui-design visual loop at 390px and 1440px, light and dark
+- [x] Encrypted PDFs are first opened with an empty password (permissions-only encryption, as in 2 of the 3 real samples) and decrypted before extraction; only when that fails do they go to NEEDS_PASSWORD before any extractor call
+- [x] POST /api/statement-imports/:id/password resumes the import; a wrong password keeps NEEDS_PASSWORD with an error
+- [x] Password never persisted or logged; the decrypted bytes only live in memory for the extraction
+- [x] Unit test with a password-protected PDF generated in the test (right and wrong password); e2e at the HTTP seam
+- [x] Follows DESIGN.md (Async job status card, Controls); all states designed: loading, empty, error, success
+- [x] Passes the ui-design visual loop at 390px and 1440px, light and dark

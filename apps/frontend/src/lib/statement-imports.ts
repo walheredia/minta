@@ -131,6 +131,50 @@ export function importNews(statementImport: StatementImport): string[] {
   return news
 }
 
+/** The Household's monthly import quota, from `GET /api/statement-imports/quota`. */
+export interface ImportQuota {
+  pdf: { used: number; limit: number }
+  images: { used: number; limit: number }
+  /** "YYYY-MM-DD", the 1st of next month. */
+  resetsOn: string
+}
+
+/** The quota line warns once this few PDF imports remain. */
+const PDF_WARNING_AT = 2
+/** ...or once fewer screenshots remain than one upload can carry (5 files). */
+const IMAGES_WARNING_AT = 5
+
+function pdfLeftPhrase(remaining: number): string {
+  if (remaining === 0) return "no te quedan importaciones de PDF"
+  return remaining === 1 ? "te queda 1 importación de PDF" : `te quedan ${remaining} importaciones de PDF`
+}
+
+function imagesLeftPhrase(remaining: number): string {
+  if (remaining === 0) return "no te quedan capturas"
+  return remaining === 1 ? "te queda 1 captura" : `te quedan ${remaining} capturas`
+}
+
+/**
+ * The muted line under "Importar resumen": nothing while plenty remain, what
+ * is left of the PDF and screenshot quotas near either limit, and when it
+ * renews once both are spent. `exhausted` (both spent) disables the picker,
+ * which takes PDFs and screenshots.
+ */
+export function quotaNotice(quota: ImportQuota): { message: string; exhausted: boolean } | null {
+  const pdfLeft = Math.max(0, quota.pdf.limit - quota.pdf.used)
+  const imagesLeft = Math.max(0, quota.images.limit - quota.images.used)
+  if (pdfLeft === 0 && imagesLeft === 0) {
+    return { message: `Llegaste al límite de este mes. Se renueva el ${dayAndMonth(quota.resetsOn)}.`, exhausted: true }
+  }
+  const phrases = [
+    ...(pdfLeft <= PDF_WARNING_AT ? [pdfLeftPhrase(pdfLeft)] : []),
+    ...(imagesLeft <= IMAGES_WARNING_AT ? [imagesLeftPhrase(imagesLeft)] : []),
+  ]
+  if (phrases.length === 0) return null
+  const sentence = `${phrases.join(" y ")} este mes`
+  return { message: sentence.charAt(0).toUpperCase() + sentence.slice(1), exhausted: false }
+}
+
 export function isFinished(statementImport: StatementImport): boolean {
   return statementImport.status === "COMPLETED" || statementImport.status === "FAILED"
 }
