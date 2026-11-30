@@ -9,6 +9,12 @@ import { useCredentialsForm } from "@/lib/use-credentials-form"
 
 const GENERIC_ERROR = "No pudimos iniciar sesión. Probá otra vez."
 
+// Dev-only prefill so local testing doesn't require retyping credentials.
+// Values come from the gitignored apps/frontend/.env.local; never set in production.
+const IS_DEV = process.env.NODE_ENV === "development"
+const DEV_LOGIN_EMAIL = IS_DEV ? (process.env.NEXT_PUBLIC_DEV_LOGIN_EMAIL ?? "") : ""
+const DEV_LOGIN_PASSWORD = IS_DEV ? (process.env.NEXT_PUBLIC_DEV_LOGIN_PASSWORD ?? "") : ""
+
 function extractErrorMessages(body: unknown): string[] {
   const message = (body as { message?: unknown } | null)?.message
 
@@ -27,6 +33,8 @@ export function LoginForm() {
       extractErrorMessages,
       networkErrorMessage: "Sin conexión con el servidor. Revisá tu internet y probá otra vez.",
       onSuccess: () => router.push("/gastos"),
+      initialEmail: DEV_LOGIN_EMAIL,
+      initialPassword: DEV_LOGIN_PASSWORD,
     })
 
   return (

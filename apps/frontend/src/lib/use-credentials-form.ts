@@ -11,6 +11,9 @@ interface UseCredentialsFormOptions {
   networkErrorMessage: string
   /** Called with the parsed response body once the request succeeds. */
   onSuccess: (body: unknown) => void
+  /** Optional starting values for the fields (e.g. dev-only prefill). */
+  initialEmail?: string
+  initialPassword?: string
 }
 
 /**
@@ -26,9 +29,11 @@ export function useCredentialsForm({
   extractErrorMessages,
   networkErrorMessage,
   onSuccess,
+  initialEmail = "",
+  initialPassword = "",
 }: UseCredentialsFormOptions) {
-  const [email, setEmail] = useState("")
-  const [password, setPassword] = useState("")
+  const [email, setEmail] = useState(initialEmail)
+  const [password, setPassword] = useState(initialPassword)
   const [errors, setErrors] = useState<string[]>([])
   const [status, setStatus] = useState<CredentialsFormStatus>("idle")
 
