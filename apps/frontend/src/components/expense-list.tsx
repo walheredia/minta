@@ -263,15 +263,22 @@ function ListSkeleton({ className }: { className?: string }) {
 }
 
 /**
- * Calls `onVisible` when the end of the list comes near the viewport (page
- * scroll, not an inner scroller), but only once the User has scrolled: on a
- * screen tall enough to show the whole first page, the history stays at one
- * page with "Ver más gastos" until the User scrolls, instead of loading
- * everything on arrival. The observer is recreated whenever `itemCount`
- * changes, so a page too short to push the sentinel away asks for the next
- * one too (after that first scroll).
+ * Calls `onVisible` when the end of the list comes near the bottom of the
+ * history's own scroll area (`root`), but only once the User has scrolled
+ * it: when the first page fits without scrolling, the history stays at one
+ * page with "Ver más gastos" instead of loading everything on arrival. The
+ * observer is recreated whenever `itemCount` changes, so a page too short to
+ * push the sentinel away asks for the next one too (after that first scroll).
  */
-function EndOfListSentinel({ onVisible, itemCount }: { onVisible: () => void; itemCount: number }) {
+function EndOfListSentinel({
+  onVisible,
+  itemCount,
+  root,
+}: {
+  onVisible: () => void
+  itemCount: number
+  root: HTMLElement | null
+}) {
   const ref = useRef<HTMLDivElement>(null)
   const onVisibleRef = useRef(onVisible)
   const inView = useRef(false)
@@ -281,27 +288,28 @@ function EndOfListSentinel({ onVisible, itemCount }: { onVisible: () => void; it
   })
 
   useEffect(() => {
+    if (!root) return
     function onScroll() {
       scrolled.current = true
       if (inView.current) onVisibleRef.current()
     }
-    window.addEventListener("scroll", onScroll, { passive: true })
-    return () => window.removeEventListener("scroll", onScroll)
-  }, [])
+    root.addEventListener("scroll", onScroll, { passive: true })
+    return () => root.removeEventListener("scroll", onScroll)
+  }, [root])
 
   useEffect(() => {
     const target = ref.current
-    if (!target || typeof IntersectionObserver === "undefined") return
+    if (!target || !root || typeof IntersectionObserver === "undefined") return
     const observer = new IntersectionObserver(
       (entries) => {
         inView.current = entries.some((entry) => entry.isIntersecting)
         if (inView.current && scrolled.current) onVisibleRef.current()
       },
-      { rootMargin: "0px 0px 150px 0px" }
+      { root, rootMargin: "0px 0px 150px 0px" }
     )
     observer.observe(target)
     return () => observer.disconnect()
-  }, [itemCount])
+  }, [itemCount, root])
 
   return <div ref={ref} aria-hidden className="h-px" />
 }
@@ -311,9 +319,11 @@ function EndOfListSentinel({ onVisible, itemCount }: { onVisible: () => void; it
 // nothing is left.
 function ListFooter({
   itemCount,
+  scrollRoot,
   pagination: { hasMore, loadingMore, loadMoreFailure, reachedEnd, onLoadMore },
 }: {
   itemCount: number
+  scrollRoot: HTMLElement | null
   pagination: HistoryPagination
 }) {
   if (loadMoreFailure) {
@@ -327,7 +337,7 @@ function ListFooter({
   if (hasMore) {
     return (
       <>
-        <EndOfListSentinel onVisible={onLoadMore} itemCount={itemCount} />
+        <EndOfListSentinel onVisible={onLoadMore} itemCount={itemCount} root={scrollRoot} />
         {/* While the next page loads the skeletons are the indicator. */}
         {loadingMore ? (
           <div role="status" aria-label="Cargando más gastos" className="border-t">
@@ -381,6 +391,7 @@ export function ExpenseList({
   loadFailure = null,
   onRetry = () => {},
 }: ExpenseListProps) {
+  const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
@@ -417,128 +428,138 @@ export function ExpenseList({
         )}
       </div>
 
-      {loadFailure && (
-        <div className="p-3">
-          <LoadError title="No pudimos cargar tus gastos." failure={loadFailure} onRetry={onRetry} />
-        </div>
-      )}
+      {/* The history scrolls inside its card, so its header and the rest of
+          the page stay put; focusable so the keyboard can scroll it. */}
+      <div
+        ref={setScrollRoot}
+        role="region"
+        aria-labelledby="expense-history-title"
+        tabIndex={0}
+        className="max-h-(--history-max-height) overflow-y-auto overscroll-contain rounded-b-xl outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+      >
+        {loadFailure && (
+          <div className="p-3">
+            <LoadError title="No pudimos cargar tus gastos." failure={loadFailure} onRetry={onRetry} />
+          </div>
+        )}
 
-      {loading ? (
-        <ListSkeleton />
-      ) : expenses.length === 0 ? (
-        !loadFailure && <EmptyState />
-      ) : (
-        <ul aria-labelledby="expense-history-title" className="divide-y">
-          {expenses.map((expense) => (
-            <li key={expense.id} className="group/row">
-              {editingId === expense.id ? (
-                <div className="bg-muted/40 px-5 py-4">
-                  <EditExpenseForm
-                    expense={expense}
-                    onSave={(payload) => handleSave(expense, payload)}
-                    onCancel={() => setEditingId(null)}
-                  />
-                </div>
-              ) : (
-                <div className="flex flex-col gap-3 px-5 py-3.5 transition-colors hover:bg-muted/40">
-                  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
-                    <span className="col-start-1 row-start-1 flex min-w-0 items-center gap-2">
-                      <span className="truncate text-sm font-medium text-foreground">{expense.category.name}</span>
-                      {expense.pendingReview && <PendingReviewBadge />}
-                    </span>
-                    {/* Below sm the meta line also takes the amount column's width, minus room for the row actions. */}
-                    <span className="col-start-1 row-start-2 flex min-w-0 items-baseline gap-1.5 text-xs text-muted-foreground max-sm:col-end-3 max-sm:pr-18">
-                      <PersonChip expense={expense} viewerId={viewerId} />
-                      {expense.detail && (
-                        <>
-                          {/* Wraps to a second line before truncating, so a Merchant stays readable on phones. */}
-                          <span className="line-clamp-2 min-w-0 wrap-break-word">{expense.detail}</span>
-                          <span aria-hidden>·</span>
-                        </>
+        {loading ? (
+          <ListSkeleton />
+        ) : expenses.length === 0 ? (
+          !loadFailure && <EmptyState />
+        ) : (
+          <ul aria-labelledby="expense-history-title" className="divide-y">
+            {expenses.map((expense) => (
+              <li key={expense.id} className="group/row">
+                {editingId === expense.id ? (
+                  <div className="bg-muted/40 px-5 py-4">
+                    <EditExpenseForm
+                      expense={expense}
+                      onSave={(payload) => handleSave(expense, payload)}
+                      onCancel={() => setEditingId(null)}
+                    />
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-3 px-5 py-3.5 transition-colors hover:bg-muted/40">
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+                      <span className="col-start-1 row-start-1 flex min-w-0 items-center gap-2">
+                        <span className="truncate text-sm font-medium text-foreground">{expense.category.name}</span>
+                        {expense.pendingReview && <PendingReviewBadge />}
+                      </span>
+                      {/* Below sm the meta line also takes the amount column's width, minus room for the row actions. */}
+                      <span className="col-start-1 row-start-2 flex min-w-0 items-baseline gap-1.5 text-xs text-muted-foreground max-sm:col-end-3 max-sm:pr-18">
+                        <PersonChip expense={expense} viewerId={viewerId} />
+                        {expense.detail && (
+                          <>
+                            {/* Wraps to a second line before truncating, so a Merchant stays readable on phones. */}
+                            <span className="line-clamp-2 min-w-0 wrap-break-word">{expense.detail}</span>
+                            <span aria-hidden>·</span>
+                          </>
+                        )}
+                        <span className="shrink-0 whitespace-nowrap tabular-nums">
+                          {listDate(expense.occurredAt, referenceDate)}
+                        </span>
+                      </span>
+                      <div className="col-start-2 row-start-1 flex items-center justify-self-end gap-2 sm:row-span-2 sm:gap-3">
+                        <span className="text-sm font-semibold whitespace-nowrap text-foreground tabular-nums">
+                          {formatAmount(expense.amount, expense.currency)}
+                        </span>
+                        <CurrencyBadge currency={expense.currency} />
+                      </div>
+                      {confirmingDeleteId !== expense.id && (
+                        <div className="col-start-2 row-start-2 -mr-2 flex justify-self-end transition-opacity sm:col-start-3 sm:row-span-2 sm:row-start-1 sm:mr-0 pointer-fine:opacity-0 pointer-fine:group-hover/row:opacity-100 pointer-fine:group-focus-within/row:opacity-100">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="max-sm:-my-1.5 max-sm:size-10"
+                            aria-label={`Editar ${expense.category.name}`}
+                            onClick={() => setEditingId(expense.id)}
+                          >
+                            <Pencil />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="hover:bg-destructive/10 hover:text-destructive max-sm:-my-1.5 max-sm:size-10"
+                            aria-label={`Eliminar ${expense.category.name}`}
+                            onClick={() => {
+                              setConfirmingDeleteId(expense.id)
+                              setDeleteError(null)
+                            }}
+                          >
+                            <Trash2 />
+                          </Button>
+                        </div>
                       )}
-                      <span className="shrink-0 whitespace-nowrap tabular-nums">
-                        {listDate(expense.occurredAt, referenceDate)}
-                      </span>
-                    </span>
-                    <div className="col-start-2 row-start-1 flex items-center justify-self-end gap-2 sm:row-span-2 sm:gap-3">
-                      <span className="text-sm font-semibold whitespace-nowrap text-foreground tabular-nums">
-                        {formatAmount(expense.amount, expense.currency)}
-                      </span>
-                      <CurrencyBadge currency={expense.currency} />
                     </div>
-                    {confirmingDeleteId !== expense.id && (
-                      <div className="col-start-2 row-start-2 -mr-2 flex justify-self-end transition-opacity sm:col-start-3 sm:row-span-2 sm:row-start-1 sm:mr-0 pointer-fine:opacity-0 pointer-fine:group-hover/row:opacity-100 pointer-fine:group-focus-within/row:opacity-100">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="max-sm:-my-1.5 max-sm:size-10"
-                          aria-label={`Editar ${expense.category.name}`}
-                          onClick={() => setEditingId(expense.id)}
-                        >
-                          <Pencil />
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="hover:bg-destructive/10 hover:text-destructive max-sm:-my-1.5 max-sm:size-10"
-                          aria-label={`Eliminar ${expense.category.name}`}
-                          onClick={() => {
-                            setConfirmingDeleteId(expense.id)
-                            setDeleteError(null)
-                          }}
-                        >
-                          <Trash2 />
-                        </Button>
+
+                    {confirmingDeleteId === expense.id && (
+                      <div className="flex flex-col gap-3 rounded-lg bg-destructive/5 p-3 ring-1 ring-destructive/20 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="flex flex-col gap-1">
+                          <p className="text-sm text-foreground">
+                            ¿Seguro que querés eliminar este gasto?
+                          </p>
+                          {deleteError && (
+                            <p role="alert" className="flex items-center gap-1.5 text-sm text-destructive">
+                              <CircleAlert aria-hidden className="size-4 shrink-0" />
+                              {deleteError}
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex shrink-0 gap-2">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={() => {
+                              setConfirmingDeleteId(null)
+                              setDeleteError(null)
+                            }}
+                          >
+                            Cancelar
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="destructive"
+                            onClick={() => handleConfirmDelete(expense.id)}
+                          >
+                            Sí, eliminar
+                          </Button>
+                        </div>
                       </div>
                     )}
                   </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
 
-                  {confirmingDeleteId === expense.id && (
-                    <div className="flex flex-col gap-3 rounded-lg bg-destructive/5 p-3 ring-1 ring-destructive/20 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="flex flex-col gap-1">
-                        <p className="text-sm text-foreground">
-                          ¿Seguro que querés eliminar este gasto?
-                        </p>
-                        {deleteError && (
-                          <p role="alert" className="flex items-center gap-1.5 text-sm text-destructive">
-                            <CircleAlert aria-hidden className="size-4 shrink-0" />
-                            {deleteError}
-                          </p>
-                        )}
-                      </div>
-                      <div className="flex shrink-0 gap-2">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          onClick={() => {
-                            setConfirmingDeleteId(null)
-                            setDeleteError(null)
-                          }}
-                        >
-                          Cancelar
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="destructive"
-                          onClick={() => handleConfirmDelete(expense.id)}
-                        >
-                          Sí, eliminar
-                        </Button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {!loading && expenses.length > 0 && (
-        <ListFooter itemCount={expenses.length} pagination={pagination} />
-      )}
+        {!loading && expenses.length > 0 && (
+          <ListFooter itemCount={expenses.length} scrollRoot={scrollRoot} pagination={pagination} />
+        )}
+      </div>
     </Card>
   )
 }
