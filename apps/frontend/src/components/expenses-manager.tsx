@@ -11,10 +11,12 @@ import {
 import { ExpenseForm } from "@/components/expense-form"
 import { ExpenseList } from "@/components/expense-list"
 import { FileDropZone } from "@/components/file-drop-zone"
+import { MonthSummaryTiles } from "@/components/month-summary-tiles"
 import { ImportStatementButton } from "@/components/import-statement-button"
 import { PendingReviewNotice } from "@/components/pending-review-notice"
 import { StatementImportCards } from "@/components/statement-import-cards"
 import { apiFetch } from "@/lib/api-client"
+import { useExpenseSummary } from "@/lib/use-expense-summary"
 import { useStatementImports } from "@/lib/use-statement-imports"
 import type { Expense, ExpenseInput } from "@/lib/expenses"
 
@@ -72,14 +74,22 @@ export function ExpensesManager({ viewerId, importPollIntervalMs }: ExpensesMana
   }, [reloadKey])
 
   // Declared after the Expenses load so the list is requested first.
+  const summary = useExpenseSummary()
+  const refreshSummary = summary.refresh
+
   const statementImports = useStatementImports({
-    // An import just recorded Expenses: fetch the list again, without skeletons.
-    onImported: () => setReloadKey((key) => key + 1),
+    // An import just recorded (or undid) Expenses: fetch the list and the
+    // totals again, without skeletons.
+    onImported: () => {
+      setReloadKey((key) => key + 1)
+      void refreshSummary()
+    },
     pollIntervalMs: importPollIntervalMs,
   })
 
   function handleCreated(expense: Expense) {
     setExpenses((previous) => sortByOccurredAtDescending([expense, ...previous]))
+    void refreshSummary()
   }
 
   async function handleEdit(id: string, payload: ExpenseInput): Promise<Expense | null> {
@@ -96,6 +106,7 @@ export function ExpensesManager({ viewerId, importPollIntervalMs }: ExpensesMana
       setExpenses((previous) =>
         sortByOccurredAtDescending(previous.map((expense) => (expense.id === id ? updated : expense)))
       )
+      void refreshSummary()
       return updated
     } catch {
       return null
@@ -109,6 +120,7 @@ export function ExpensesManager({ viewerId, importPollIntervalMs }: ExpensesMana
       if (!response.ok) return false
 
       setExpenses((previous) => previous.filter((expense) => expense.id !== id))
+      void refreshSummary()
       return true
     } catch {
       return false
@@ -122,7 +134,7 @@ export function ExpensesManager({ viewerId, importPollIntervalMs }: ExpensesMana
     .map((expense) => expense.id)
     .join(",")
 
-  const monthLabel =new Date().toLocaleDateString("es-AR", { month: "long", year: "numeric" })
+  const monthLabel = new Date().toLocaleDateString("es-AR", { month: "long", year: "numeric" })
 
   return (
     <main className="mx-auto flex w-full max-w-5xl flex-col gap-8 px-4 py-8 sm:px-6 lg:py-10">
@@ -199,8 +211,11 @@ export function ExpensesManager({ viewerId, importPollIntervalMs }: ExpensesMana
               para revisar" status card (spec, Gastos). */}
           <PendingReviewNotice refreshKey={pendingReviewKey} />
 
+          <MonthSummaryTiles state={summary.state} onRetry={summary.retry} />
+
           <ExpenseList
             viewerId={viewerId}
+            totalCount={summary.state.status === "loaded" ? summary.state.summary.totalCount : null}
             expenses={expenses}
             loading={loading}
             onEdit={handleEdit}

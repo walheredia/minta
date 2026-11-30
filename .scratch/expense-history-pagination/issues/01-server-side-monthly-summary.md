@@ -4,12 +4,12 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `GET /api/expenses/summary?month=YYYY-MM` returns `{ month, totalCount, currencies: { ARS: { total, count }, USD: { total, count } } }`. It is Household-scoped, `month` defaults to the current month, and month boundaries match today's "this month" rule.
-- [ ] e2e: totals and counts per Currency for a month; `totalCount`; another Household's Expenses are never included; a 401 without a session.
-- [ ] The tiles and the header count use the summary, with a skeleton while it loads and an inline retry on error (the list still renders). Client-side totals helpers are removed if unused.
-- [ ] The summary is refetched after create, edit and delete, and after an import completes, a review is saved, or an import is undone.
-- [ ] Component tests cover the above.
-- [ ] Follows DESIGN.md (Money, States); all states designed: loading, empty, error, success
-- [ ] Passes the ui-design visual loop at 390px and 1440px, light and dark
+- [x] `GET /api/expenses/summary?month=YYYY-MM` returns `{ month, totalCount, currencies: { ARS: { total, count }, USD: { total, count } } }`. It is Household-scoped, `month` defaults to the current month, and month boundaries match today's "this month" rule.
+- [x] e2e: totals and counts per Currency for a month; `totalCount`; another Household's Expenses are never included; a 401 without a session.
+- [x] The tiles and the header count use the summary, with a skeleton while it loads and an inline retry on error (the list still renders). Client-side totals helpers are removed if unused.
+- [x] The summary is refetched after create, edit and delete, and after an import completes, a review is saved, or an import is undone.
+- [x] Component tests cover the above.
+- [x] Follows DESIGN.md (Money, States); all states designed: loading, empty, error, success
+- [x] Passes the ui-design visual loop at 390px and 1440px, light and dark

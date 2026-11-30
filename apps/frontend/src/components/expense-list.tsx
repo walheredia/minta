@@ -6,7 +6,6 @@ import {
   ExpenseClassificationFields,
   useExpenseClassification,
 } from "@/components/expense-classification-fields"
-import { StatTile } from "@/components/stat-tile"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -14,19 +13,21 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
-import { MISSING_CATEGORY_MESSAGE, formatAmount, hasRememberableMerchant, totalsByCurrency } from "@/lib/expenses"
+import { MISSING_CATEGORY_MESSAGE, formatAmount, hasRememberableMerchant } from "@/lib/expenses"
 import type { Currency, Expense, ExpenseInput } from "@/lib/expenses"
 
 interface ExpenseListProps {
   expenses: Expense[]
   onEdit: (id: string, payload: ExpenseInput) => Promise<Expense | null>
   onDelete: (id: string) => Promise<boolean>
-  /** Month the totals are scoped to; defaults to the current month. Overridable for tests. */
+  /** "Today", for dating rows (the current year is left out). Overridable for tests. */
   referenceDate?: Date
   /** True while the initial list is being fetched: renders skeletons instead of the empty state. */
   loading?: boolean
   /** The signed-in User: their own Expenses don't name who recorded them. */
   viewerId: string
+  /** The Household's number of Expenses, for the header; null while unknown. */
+  totalCount?: number | null
 }
 
 function toDateInputValue(occurredAt: string): string {
@@ -167,25 +168,6 @@ function EditExpenseForm({ expense, onSave, onCancel }: EditExpenseFormProps) {
   )
 }
 
-interface TotalTileProps {
-  currency: Currency
-  label: string
-  total: number
-  count: number
-}
-
-function TotalTile({ currency, label, total, count }: TotalTileProps) {
-  return (
-    <StatTile
-      label={label}
-      currency={currency}
-      amount={total}
-      figureTestId={`total-${currency}`}
-      meta={count === 0 ? "Ningún gasto este mes" : count === 1 ? "1 gasto este mes" : `${count} gastos este mes`}
-    />
-  )
-}
-
 /**
  * The person behind an Expense, when it isn't the viewer: the Cardholder who
  * spent an imported Expense, else the member who recorded it.
@@ -275,19 +257,8 @@ function EmptyState() {
   )
 }
 
-function countThisMonth(expenses: Expense[], currency: Currency, referenceDate: Date = new Date()): number {
-  return expenses.filter((expense) => {
-    const occurred = new Date(expense.occurredAt)
-    return (
-      expense.currency === currency &&
-      occurred.getUTCFullYear() === referenceDate.getUTCFullYear() &&
-      occurred.getUTCMonth() === referenceDate.getUTCMonth()
-    )
-  }).length
-}
-
-// Two separate totals (ARS, USD) are shown side by side and never combined
-// or converted into one another — see ADR 0002.
+// The Household's history ("Historial"), newest first, with inline edit
+// and delete.
 export function ExpenseList({
   expenses,
   onEdit,
@@ -295,8 +266,8 @@ export function ExpenseList({
   referenceDate,
   loading = false,
   viewerId,
+  totalCount,
 }: ExpenseListProps) {
-  const totals = totalsByCurrency(expenses, referenceDate)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
@@ -321,145 +292,128 @@ export function ExpenseList({
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <TotalTile
-          currency="ARS"
-          label="Gastado en pesos"
-          total={totals.ARS}
-          count={countThisMonth(expenses, "ARS", referenceDate)}
-        />
-        <TotalTile
-          currency="USD"
-          label="Gastado en dólares"
-          total={totals.USD}
-          count={countThisMonth(expenses, "USD", referenceDate)}
-        />
+    <Card className="gap-0 py-0">
+      <div className="flex items-center justify-between border-b px-5 py-3.5">
+        <h2 className="text-sm font-semibold text-foreground">Historial</h2>
+        {!loading && totalCount != null && totalCount > 0 && (
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {totalCount === 1 ? "1 gasto" : `${totalCount} gastos`}
+          </span>
+        )}
       </div>
 
-      <Card className="gap-0 py-0">
-        <div className="flex items-center justify-between border-b px-5 py-3.5">
-          <h2 className="text-sm font-semibold text-foreground">Historial</h2>
-          {!loading && expenses.length > 0 && (
-            <span className="text-xs text-muted-foreground tabular-nums">
-              {expenses.length === 1 ? "1 gasto" : `${expenses.length} gastos`}
-            </span>
-          )}
-        </div>
-
-        {loading ? (
-          <ListSkeleton />
-        ) : expenses.length === 0 ? (
-          <EmptyState />
-        ) : (
-          <ul className="divide-y">
-            {expenses.map((expense) => (
-              <li key={expense.id} className="group/row">
-                {editingId === expense.id ? (
-                  <div className="bg-muted/40 px-5 py-4">
-                    <EditExpenseForm
-                      expense={expense}
-                      onSave={(payload) => handleSave(expense, payload)}
-                      onCancel={() => setEditingId(null)}
-                    />
-                  </div>
-                ) : (
-                  <div className="flex flex-col gap-3 px-5 py-3.5 transition-colors hover:bg-muted/40">
-                    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
-                      <span className="col-start-1 row-start-1 flex min-w-0 items-center gap-2">
-                        <span className="truncate text-sm font-medium text-foreground">{expense.category.name}</span>
-                        {expense.pendingReview && <PendingReviewBadge />}
-                      </span>
-                      {/* Below sm the meta line also takes the amount column's width, minus room for the row actions. */}
-                      <span className="col-start-1 row-start-2 flex min-w-0 items-baseline gap-1.5 text-xs text-muted-foreground max-sm:col-end-3 max-sm:pr-18">
-                        <PersonChip expense={expense} viewerId={viewerId} />
-                        {expense.detail && (
-                          <>
-                            {/* Wraps to a second line before truncating, so a Merchant stays readable on phones. */}
-                            <span className="line-clamp-2 min-w-0 wrap-break-word">{expense.detail}</span>
-                            <span aria-hidden>·</span>
-                          </>
-                        )}
-                        <span className="shrink-0 whitespace-nowrap tabular-nums">
-                          {listDate(expense.occurredAt, referenceDate)}
-                        </span>
-                      </span>
-                      <div className="col-start-2 row-start-1 flex items-center justify-self-end gap-2 sm:row-span-2 sm:gap-3">
-                        <span className="text-sm font-semibold whitespace-nowrap text-foreground tabular-nums">
-                          {formatAmount(expense.amount, expense.currency)}
-                        </span>
-                        <CurrencyBadge currency={expense.currency} />
-                      </div>
-                      {confirmingDeleteId !== expense.id && (
-                        <div className="col-start-2 row-start-2 -mr-2 flex justify-self-end transition-opacity sm:col-start-3 sm:row-span-2 sm:row-start-1 sm:mr-0 pointer-fine:opacity-0 pointer-fine:group-hover/row:opacity-100 pointer-fine:group-focus-within/row:opacity-100">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            className="max-sm:-my-1.5 max-sm:size-10"
-                            aria-label={`Editar ${expense.category.name}`}
-                            onClick={() => setEditingId(expense.id)}
-                          >
-                            <Pencil />
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            className="hover:bg-destructive/10 hover:text-destructive max-sm:-my-1.5 max-sm:size-10"
-                            aria-label={`Eliminar ${expense.category.name}`}
-                            onClick={() => {
-                              setConfirmingDeleteId(expense.id)
-                              setDeleteError(null)
-                            }}
-                          >
-                            <Trash2 />
-                          </Button>
-                        </div>
+      {loading ? (
+        <ListSkeleton />
+      ) : expenses.length === 0 ? (
+        <EmptyState />
+      ) : (
+        <ul className="divide-y">
+          {expenses.map((expense) => (
+            <li key={expense.id} className="group/row">
+              {editingId === expense.id ? (
+                <div className="bg-muted/40 px-5 py-4">
+                  <EditExpenseForm
+                    expense={expense}
+                    onSave={(payload) => handleSave(expense, payload)}
+                    onCancel={() => setEditingId(null)}
+                  />
+                </div>
+              ) : (
+                <div className="flex flex-col gap-3 px-5 py-3.5 transition-colors hover:bg-muted/40">
+                  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+                    <span className="col-start-1 row-start-1 flex min-w-0 items-center gap-2">
+                      <span className="truncate text-sm font-medium text-foreground">{expense.category.name}</span>
+                      {expense.pendingReview && <PendingReviewBadge />}
+                    </span>
+                    {/* Below sm the meta line also takes the amount column's width, minus room for the row actions. */}
+                    <span className="col-start-1 row-start-2 flex min-w-0 items-baseline gap-1.5 text-xs text-muted-foreground max-sm:col-end-3 max-sm:pr-18">
+                      <PersonChip expense={expense} viewerId={viewerId} />
+                      {expense.detail && (
+                        <>
+                          {/* Wraps to a second line before truncating, so a Merchant stays readable on phones. */}
+                          <span className="line-clamp-2 min-w-0 wrap-break-word">{expense.detail}</span>
+                          <span aria-hidden>·</span>
+                        </>
                       )}
+                      <span className="shrink-0 whitespace-nowrap tabular-nums">
+                        {listDate(expense.occurredAt, referenceDate)}
+                      </span>
+                    </span>
+                    <div className="col-start-2 row-start-1 flex items-center justify-self-end gap-2 sm:row-span-2 sm:gap-3">
+                      <span className="text-sm font-semibold whitespace-nowrap text-foreground tabular-nums">
+                        {formatAmount(expense.amount, expense.currency)}
+                      </span>
+                      <CurrencyBadge currency={expense.currency} />
                     </div>
-
-                    {confirmingDeleteId === expense.id && (
-                      <div className="flex flex-col gap-3 rounded-lg bg-destructive/5 p-3 ring-1 ring-destructive/20 sm:flex-row sm:items-center sm:justify-between">
-                        <div className="flex flex-col gap-1">
-                          <p className="text-sm text-foreground">
-                            ¿Seguro que querés eliminar este gasto?
-                          </p>
-                          {deleteError && (
-                            <p role="alert" className="flex items-center gap-1.5 text-sm text-destructive">
-                              <CircleAlert aria-hidden className="size-4 shrink-0" />
-                              {deleteError}
-                            </p>
-                          )}
-                        </div>
-                        <div className="flex shrink-0 gap-2">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            onClick={() => {
-                              setConfirmingDeleteId(null)
-                              setDeleteError(null)
-                            }}
-                          >
-                            Cancelar
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="destructive"
-                            onClick={() => handleConfirmDelete(expense.id)}
-                          >
-                            Sí, eliminar
-                          </Button>
-                        </div>
+                    {confirmingDeleteId !== expense.id && (
+                      <div className="col-start-2 row-start-2 -mr-2 flex justify-self-end transition-opacity sm:col-start-3 sm:row-span-2 sm:row-start-1 sm:mr-0 pointer-fine:opacity-0 pointer-fine:group-hover/row:opacity-100 pointer-fine:group-focus-within/row:opacity-100">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="max-sm:-my-1.5 max-sm:size-10"
+                          aria-label={`Editar ${expense.category.name}`}
+                          onClick={() => setEditingId(expense.id)}
+                        >
+                          <Pencil />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="hover:bg-destructive/10 hover:text-destructive max-sm:-my-1.5 max-sm:size-10"
+                          aria-label={`Eliminar ${expense.category.name}`}
+                          onClick={() => {
+                            setConfirmingDeleteId(expense.id)
+                            setDeleteError(null)
+                          }}
+                        >
+                          <Trash2 />
+                        </Button>
                       </div>
                     )}
                   </div>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
-    </div>
+
+                  {confirmingDeleteId === expense.id && (
+                    <div className="flex flex-col gap-3 rounded-lg bg-destructive/5 p-3 ring-1 ring-destructive/20 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex flex-col gap-1">
+                        <p className="text-sm text-foreground">
+                          ¿Seguro que querés eliminar este gasto?
+                        </p>
+                        {deleteError && (
+                          <p role="alert" className="flex items-center gap-1.5 text-sm text-destructive">
+                            <CircleAlert aria-hidden className="size-4 shrink-0" />
+                            {deleteError}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 gap-2">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          onClick={() => {
+                            setConfirmingDeleteId(null)
+                            setDeleteError(null)
+                          }}
+                        >
+                          Cancelar
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="destructive"
+                          onClick={() => handleConfirmDelete(expense.id)}
+                        >
+                          Sí, eliminar
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   )
 }

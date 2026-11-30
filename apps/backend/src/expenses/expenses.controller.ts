@@ -17,6 +17,8 @@ import { createExpenseSchema } from './create-expense.schema.js';
 import type { CreateExpenseDto } from './create-expense.schema.js';
 import { updateExpenseSchema } from './update-expense.schema.js';
 import type { UpdateExpenseDto } from './update-expense.schema.js';
+import { expenseSummaryQuerySchema } from './expense-summary.schema.js';
+import type { ExpenseSummaryQuery } from './expense-summary.schema.js';
 import { ExpensesService } from './expenses.service.js';
 
 @Controller('expenses')
@@ -34,6 +36,11 @@ export class ExpensesController {
     return this.expensesService.findAllForHousehold(request.user!.id, {
       pendingReview: pendingReview === 'true',
     });
+  }
+
+  @Get('summary')
+  summary(@Query({ schema: expenseSummaryQuerySchema }) query: ExpenseSummaryQuery, @Req() request: RequestWithUser) {
+    return this.expensesService.monthlySummary(request.user!.id, query.month);
   }
 
   @Get('pending-review/count')

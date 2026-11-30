@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import type { Prisma } from '../generated/prisma/client.js';
+import { Prisma } from '../generated/prisma/client.js';
 import { ExpenseCategoriesService } from '../expense-categories/expense-categories.service.js';
 import { displayName } from '../households/display-name.js';
 import { householdIdOf } from '../households/household-of.js';
@@ -8,6 +8,11 @@ import { rememberMerchantRule } from '../statement-imports/review/merchant-rules
 import { completeIfReviewed } from '../statement-imports/review/review-status.js';
 import { CreateExpenseDto } from './create-expense.schema.js';
 import { UpdateExpenseDto } from './update-expense.schema.js';
+
+/** The current calendar month in UTC, as `YYYY-MM`. */
+function currentMonth(): string {
+  return new Date().toISOString().slice(0, 7);
+}
 
 const categorySelect = { select: { id: true, name: true } } as const;
 
@@ -111,6 +116,38 @@ export class ExpensesService {
     });
 
     return expenses.map(toExpenseResponse);
+  }
+
+  /**
+   * The Gastos summary: per Currency, the month's total and count (never
+   * summed or converted into one another, ADR 0002), plus how many Expenses
+   * the Household has in all. Months are calendar months in UTC, as Expense
+   * dates are stored at UTC midnight. `month` is `YYYY-MM`.
+   */
+  async monthlySummary(userId: string, month: string = currentMonth()) {
+    const householdId = await householdIdOf(this.prisma, userId);
+    const [year, monthNumber] = month.split('-').map(Number);
+    const occurredAt = {
+      gte: new Date(Date.UTC(year, monthNumber - 1, 1)),
+      lt: new Date(Date.UTC(year, monthNumber, 1)),
+    };
+    const [totalCount, perCurrency] = await Promise.all([
+      this.prisma.expense.count({ where: { householdId } }),
+      this.prisma.expense.groupBy({
+        by: ['currency'],
+        where: { householdId, occurredAt },
+        _sum: { amount: true },
+        _count: { _all: true },
+      }),
+    ]);
+    const forCurrency = (currency: 'ARS' | 'USD') => {
+      const row = perCurrency.find((group) => group.currency === currency);
+      return {
+        total: (row?._sum.amount ?? new Prisma.Decimal(0)).toFixed(2),
+        count: row?._count._all ?? 0,
+      };
+    };
+    return { month, totalCount, currencies: { ARS: forCurrency('ARS'), USD: forCurrency('USD') } };
   }
 
   /**

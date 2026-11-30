@@ -14,14 +14,23 @@ function jsonResponse(status: number, body: unknown) {
 
 const ACTIVE_IMPORTS = "GET /api/statement-imports?active=true"
 
+const SUMMARY = "GET /api/expenses/summary"
+const emptySummary = {
+  month: "2026-01",
+  totalCount: 0,
+  currencies: { ARS: { total: "0.00", count: 0 }, USD: { total: "0.00", count: 0 } },
+}
+
 /**
  * Answers `fetch` by "METHOD url". Each route serves its responses in order
  * and keeps repeating the last one, so polling and reloads stay answered.
+ * The month summary answers with zeros unless a test routes it.
  */
 function routeFetch(routes: Record<string, Response[]>) {
+  const allRoutes: Record<string, Response[]> = { [SUMMARY]: [jsonResponse(200, emptySummary)], ...routes }
   vi.mocked(fetch).mockImplementation(async (input, init) => {
     const key = `${init?.method ?? "GET"} ${String(input)}`
-    const queue = routes[key]
+    const queue = allRoutes[key]
     if (!queue) throw new Error(`Unexpected fetch: ${key}`)
     return queue.length > 1 ? queue.shift()! : queue[0]
   })
@@ -137,6 +146,149 @@ describe("ExpensesManager", () => {
 
     await waitFor(() => {
       expect(screen.getByText(/no pudimos cargar tus gastos/i)).toBeInTheDocument()
+    })
+  })
+
+  describe("monthly summary", () => {
+    const summary = (ars: [string, number], usd: [string, number], totalCount: number) => ({
+      month: "2026-01",
+      totalCount,
+      currencies: { ARS: { total: ars[0], count: ars[1] }, USD: { total: usd[0], count: usd[1] } },
+    })
+    const created: Expense = { ...expenses[0], id: "new", amount: "500" }
+
+    it("shows each Currency's month total and count, and the Household's total count, from the server", async () => {
+      routeFetch({
+        "GET /api/expenses": [jsonResponse(200, expenses)],
+        [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
+        [SUMMARY]: [jsonResponse(200, summary(["123456.78", 12], ["40.50", 1], 87))],
+      })
+
+      render(<ExpensesManager viewerId="user_1" />)
+
+      await waitFor(() => expect(screen.getByTestId("total-ARS")).toHaveTextContent("123.456,78"))
+      expect(screen.getByTestId("total-USD")).toHaveTextContent("40,50")
+      expect(screen.getByText("12 gastos este mes")).toBeInTheDocument()
+      expect(screen.getByText("1 gasto este mes")).toBeInTheDocument()
+      // The Household's total, not the one Expense loaded here.
+      expect(screen.getByText("87 gastos")).toBeInTheDocument()
+    })
+
+    it("offers a retry when the summary fails, while the list still renders", async () => {
+      routeFetch({
+        "GET /api/expenses": [jsonResponse(200, expenses)],
+        [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
+        [SUMMARY]: [jsonResponse(500, {}), jsonResponse(200, summary(["1000", 1], ["0.00", 0], 1))],
+      })
+
+      render(<ExpensesManager viewerId="user_1" />)
+
+      expect(await screen.findByText("No pudimos cargar los totales del mes.")).toBeInTheDocument()
+      expect(screen.getByText("Supermercado")).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole("button", { name: "Reintentar" }))
+
+      await waitFor(() => expect(screen.getByTestId("total-ARS")).toHaveTextContent("1.000,00"))
+      expect(screen.queryByText("No pudimos cargar los totales del mes.")).not.toBeInTheDocument()
+    })
+
+    it("refreshes the totals after an Expense is created", async () => {
+      routeFetch({
+        "GET /api/expenses": [jsonResponse(200, expenses)],
+        [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
+        "GET /api/expense-categories?q=Super": [jsonResponse(200, [expenses[0].category])],
+        "POST /api/expenses": [jsonResponse(201, created)],
+        [SUMMARY]: [
+          jsonResponse(200, summary(["1000", 1], ["0.00", 0], 1)),
+          jsonResponse(200, summary(["1500", 2], ["0.00", 0], 2)),
+        ],
+      })
+
+      render(<ExpensesManager viewerId="user_1" />)
+      await waitFor(() => expect(screen.getByTestId("total-ARS")).toHaveTextContent("1.000,00"))
+
+      fireEvent.change(screen.getByLabelText("Monto"), { target: { value: "500" } })
+      fireEvent.change(screen.getByLabelText("Tipo de gasto"), { target: { value: "Super" } })
+      fireEvent.click(await screen.findByRole("option", { name: /Supermercado/ }))
+      fireEvent.click(screen.getByRole("button", { name: "Cargar gasto" }))
+
+      await waitFor(() => expect(screen.getByTestId("total-ARS")).toHaveTextContent("1.500,00"))
+      expect(screen.getByText("2 gastos")).toBeInTheDocument()
+    })
+
+    it("refreshes the totals after an Expense is edited", async () => {
+      routeFetch({
+        "GET /api/expenses": [jsonResponse(200, expenses)],
+        [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
+        "PATCH /api/expenses/1": [jsonResponse(200, { ...expenses[0], amount: "2000" })],
+        [SUMMARY]: [
+          jsonResponse(200, summary(["1000", 1], ["0.00", 0], 1)),
+          jsonResponse(200, summary(["2000", 1], ["0.00", 0], 1)),
+        ],
+      })
+
+      render(<ExpensesManager viewerId="user_1" />)
+      await waitFor(() => expect(screen.getByTestId("total-ARS")).toHaveTextContent("1.000,00"))
+
+      fireEvent.click(screen.getByRole("button", { name: "Editar Supermercado" }))
+      fireEvent.click(screen.getByRole("button", { name: "Guardar" }))
+
+      await waitFor(() => expect(screen.getByTestId("total-ARS")).toHaveTextContent("2.000,00"))
+    })
+
+    it("refreshes the totals after an Expense is deleted", async () => {
+      routeFetch({
+        "GET /api/expenses": [jsonResponse(200, expenses)],
+        [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
+        "DELETE /api/expenses/1": [jsonResponse(204, null)],
+        [SUMMARY]: [
+          jsonResponse(200, summary(["1000", 1], ["0.00", 0], 1)),
+          jsonResponse(200, summary(["0.00", 0], ["0.00", 0], 0)),
+        ],
+      })
+
+      render(<ExpensesManager viewerId="user_1" />)
+      await waitFor(() => expect(screen.getByTestId("total-ARS")).toHaveTextContent("1.000,00"))
+
+      fireEvent.click(screen.getByRole("button", { name: "Eliminar Supermercado" }))
+      fireEvent.click(screen.getByRole("button", { name: "Sí, eliminar" }))
+
+      await waitFor(() => expect(screen.getByTestId("total-ARS")).toHaveTextContent("0,00"))
+      expect(screen.getAllByText("Ningún gasto este mes")).toHaveLength(2)
+    })
+
+    it("refreshes the totals once a Statement has been imported", async () => {
+      routeFetch({
+        "GET /api/expenses": [jsonResponse(200, expenses), jsonResponse(200, [importedExpense, ...expenses])],
+        [ACTIVE_IMPORTS]: [jsonResponse(200, [processing]), jsonResponse(200, [completed])],
+        [SUMMARY]: [
+          jsonResponse(200, summary(["1000", 1], ["0.00", 0], 1)),
+          jsonResponse(200, summary(["39000", 2], ["0.00", 0], 2)),
+        ],
+      })
+
+      render(<ExpensesManager viewerId="user_1" importPollIntervalMs={20} />)
+
+      await waitFor(() => expect(screen.getByTestId("total-ARS")).toHaveTextContent("39.000,00"))
+    })
+
+    it("refreshes the totals after an import is undone", async () => {
+      routeFetch({
+        "GET /api/expenses": [jsonResponse(200, [importedExpense, ...expenses]), jsonResponse(200, expenses)],
+        [ACTIVE_IMPORTS]: [jsonResponse(200, [completed])],
+        "DELETE /api/statement-imports/imp_1": [jsonResponse(204, null)],
+        [SUMMARY]: [
+          jsonResponse(200, summary(["39000", 2], ["0.00", 0], 2)),
+          jsonResponse(200, summary(["1000", 1], ["0.00", 0], 1)),
+        ],
+      })
+
+      render(<ExpensesManager viewerId="user_1" />)
+      await waitFor(() => expect(screen.getByTestId("total-ARS")).toHaveTextContent("39.000,00"))
+      fireEvent.click(await screen.findByRole("button", { name: "Deshacer" }))
+      fireEvent.click(await screen.findByRole("button", { name: "Sí, deshacer" }))
+
+      await waitFor(() => expect(screen.getByTestId("total-ARS")).toHaveTextContent("1.000,00"))
     })
   })
 

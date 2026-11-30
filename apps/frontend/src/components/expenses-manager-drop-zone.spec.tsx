@@ -14,6 +14,11 @@ function jsonResponse(status: number, body: unknown) {
 }
 
 const ACTIVE_IMPORTS = "GET /api/statement-imports?active=true"
+const emptySummary = {
+  month: "2026-01",
+  totalCount: 0,
+  currencies: { ARS: { total: "0.00", count: 0 }, USD: { total: "0.00", count: 0 } },
+}
 
 function routeFetch(routes: Record<string, Response[]>) {
   vi.mocked(fetch).mockImplementation(async (input, init) => {
@@ -56,6 +61,7 @@ const processing = (id: string, fileName: string, extra: Partial<StatementImport
 async function renderGastos(routes: Record<string, Response[]> = {}) {
   routeFetch({
     "GET /api/expenses": [jsonResponse(200, [])],
+    "GET /api/expenses/summary": [jsonResponse(200, emptySummary)],
     [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
     "POST /api/statement-imports": [jsonResponse(202, [{ id: "imp_1", status: "PROCESSING" }])],
     ...routes,

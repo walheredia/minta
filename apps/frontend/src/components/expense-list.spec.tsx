@@ -7,7 +7,7 @@ function systemCategory(id: string, name: string): ExpenseCategory {
   return { id, name, source: "SYSTEM" }
 }
 
-// Totals are scoped to the current month; the fixtures below are all
+// Rows drop the year for dates in the current one; the fixtures below are
 // January 2026, so pass that as `referenceDate` instead of relying on the
 // real clock (keeps the test deterministic regardless of when it runs).
 const REFERENCE_DATE = new Date("2026-01-25T12:00:00.000Z")
@@ -97,43 +97,6 @@ describe("ExpenseList", () => {
     expect(within(lastYearRow).getByText("24 dic 2025")).toBeInTheDocument()
   })
 
-  it("shows the ARS and USD totals separately, never combined or converted", () => {
-    render(<ExpenseList expenses={expenses} referenceDate={REFERENCE_DATE} {...noopHandlers()} />)
-
-    const arsTotal = screen.getByTestId("total-ARS")
-    const usdTotal = screen.getByTestId("total-USD")
-
-    expect(arsTotal).toHaveTextContent("1.500,25")
-    expect(usdTotal).toHaveTextContent("50,00")
-    expect(arsTotal.textContent).not.toContain(usdTotal.textContent ?? "__none__")
-  })
-
-  it("excludes expenses from other months from the totals, while still listing them", () => {
-    const otherMonthExpense: Expense = {
-      id: "4",
-      amount: "999",
-      currency: "ARS",
-      category: systemCategory("cat_otros", "Gasto de otro mes"),
-      detail: null,
-      occurredAt: "2025-12-31T00:00:00.000Z",
-      createdAt: "2025-12-31T00:00:00.000Z",
-      updatedAt: "2025-12-31T00:00:00.000Z",
-      recordedBy: { id: "user_1", name: "walter" },
-      cardholder: null,
-    }
-
-    render(
-      <ExpenseList
-        expenses={[...expenses, otherMonthExpense]}
-        referenceDate={REFERENCE_DATE}
-        {...noopHandlers()}
-      />
-    )
-
-    expect(screen.getByText("Gasto de otro mes")).toBeInTheDocument()
-    expect(screen.getByTestId("total-ARS")).toHaveTextContent("1.500,25")
-  })
-
   it("names the Household member who recorded an Expense when it isn't the viewer", () => {
     const byAna: Expense = {
       ...expenses[0],
@@ -191,8 +154,6 @@ describe("ExpenseList", () => {
     render(<ExpenseList expenses={[]} {...noopHandlers()} />)
 
     expect(screen.getByText(/todavía no cargaste ningún gasto/i)).toBeInTheDocument()
-    expect(screen.getByTestId("total-ARS")).toHaveTextContent("0,00")
-    expect(screen.getByTestId("total-USD")).toHaveTextContent("0,00")
   })
 
   describe("deleting an expense", () => {
