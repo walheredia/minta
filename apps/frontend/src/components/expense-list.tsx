@@ -264,25 +264,40 @@ function ListSkeleton({ className }: { className?: string }) {
 
 /**
  * Calls `onVisible` when the end of the list comes near the viewport (page
- * scroll, not an inner scroller). The observer is recreated whenever
- * `itemCount` changes, so a page too short to push the sentinel away asks
- * for the next one too.
+ * scroll, not an inner scroller), but only once the User has scrolled: on a
+ * screen tall enough to show the whole first page, the history stays at one
+ * page with "Ver más gastos" until the User scrolls, instead of loading
+ * everything on arrival. The observer is recreated whenever `itemCount`
+ * changes, so a page too short to push the sentinel away asks for the next
+ * one too (after that first scroll).
  */
 function EndOfListSentinel({ onVisible, itemCount }: { onVisible: () => void; itemCount: number }) {
   const ref = useRef<HTMLDivElement>(null)
   const onVisibleRef = useRef(onVisible)
+  const inView = useRef(false)
+  const scrolled = useRef(false)
   useEffect(() => {
     onVisibleRef.current = onVisible
   })
+
+  useEffect(() => {
+    function onScroll() {
+      scrolled.current = true
+      if (inView.current) onVisibleRef.current()
+    }
+    window.addEventListener("scroll", onScroll, { passive: true })
+    return () => window.removeEventListener("scroll", onScroll)
+  }, [])
 
   useEffect(() => {
     const target = ref.current
     if (!target || typeof IntersectionObserver === "undefined") return
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) onVisibleRef.current()
+        inView.current = entries.some((entry) => entry.isIntersecting)
+        if (inView.current && scrolled.current) onVisibleRef.current()
       },
-      { rootMargin: "0px 0px 400px 0px" }
+      { rootMargin: "0px 0px 150px 0px" }
     )
     observer.observe(target)
     return () => observer.disconnect()

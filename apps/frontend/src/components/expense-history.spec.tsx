@@ -111,7 +111,16 @@ class FakeIntersectionObserver {
   takeRecords() {
     return []
   }
+  /** The User scrolls the page and the end of the list comes into view. */
   static reachEnd() {
+    act(() => {
+      window.dispatchEvent(new Event("scroll"))
+    })
+    FakeIntersectionObserver.endInView()
+  }
+
+  /** The end of the list is in view without any scrolling (a tall screen). */
+  static endInView() {
     act(() => {
       for (const observer of FakeIntersectionObserver.instances.filter((o) => !o.disconnected)) {
         observer.callback(
@@ -167,6 +176,29 @@ describe("Expense history (Historial)", () => {
     expect(await screen.findByText("Gasto 49")).toBeInTheDocument()
     expect(shownExpenses()).toHaveLength(50)
     expect(screen.queryByRole("status", { name: "Cargando más gastos" })).not.toBeInTheDocument()
+  })
+
+  it("on a screen tall enough to show the whole first page, waits for the User to scroll before loading more", async () => {
+    routeFetch({
+      [FIRST_PAGE]: [page(range(0, 24), "c1")],
+      [SECOND_PAGE]: [page(range(25, 49), null)],
+    })
+
+    render(<ExpensesManager viewerId="user_1" />)
+    await screen.findByText("Gasto 0")
+
+    FakeIntersectionObserver.endInView()
+
+    expect(callsTo("/api/expenses?cursor=c1")).toHaveLength(0)
+    expect(shownExpenses()).toHaveLength(25)
+    expect(screen.getByRole("button", { name: "Ver más gastos" })).toBeInTheDocument()
+
+    act(() => {
+      window.dispatchEvent(new Event("scroll"))
+    })
+
+    expect(await screen.findByText("Gasto 49")).toBeInTheDocument()
+    expect(callsTo("/api/expenses?cursor=c1")).toHaveLength(1)
   })
 
   it("shows skeletons instead of \"Ver más gastos\" while the next page loads", async () => {
