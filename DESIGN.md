@@ -149,7 +149,7 @@ Rules:
 - Row actions (editar, eliminar) are icon buttons or a `…` menu, visible on hover/focus on fine pointers (`pointer-fine:`) and always visible on touch, with 40px touch targets.
 - Edit happens inline in the row, with the same fields in the same order as the add form; from `sm` they sit on one line when they fit and wrap onto a second line otherwise. The add form lives beside the list on desktop (sticky right column) and above it on mobile.
 - Destructive actions confirm inline or in a dialog; the confirm button uses `variant="destructive"`.
-- Long lists scroll inside their card, not the page. The card header stays put, and the list area is capped by the `--history-max-height` token (`max-h-(--history-max-height)`, `overscroll-contain`). That area is a focusable `role="region"` named by the card title, so the keyboard can scroll it, and it shows the focus ring inset.
+- Long lists scroll inside their card, not the page. The card header stays put, and the list area is capped by the `--history-max-height` token (`max-h-(--history-max-height)`, `overscroll-contain`). That area is a focusable `role="region"` named by the card title, so the keyboard can scroll it, and it shows the focus ring inset. It must be `relative`: absolutely positioned descendants such as `sr-only` text otherwise escape the scroll area and stretch the page.
 - Long lists load in pages of 25. The next page loads when the end of the list nears the bottom of that scroll area, but only after the User has scrolled it. Until then, and always as a fallback, "Ver más gastos" loads more. Placeholders appear while a page loads, and "No hay más gastos" closes the list.
 
 ### Side-by-side decision (pairs)

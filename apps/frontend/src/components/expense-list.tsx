@@ -429,13 +429,16 @@ export function ExpenseList({
       </div>
 
       {/* The history scrolls inside its card, so its header and the rest of
-          the page stay put; focusable so the keyboard can scroll it. */}
+          the page stay put; focusable so the keyboard can scroll it.
+          `relative` keeps absolutely positioned descendants (the person
+          chip's sr-only full name) inside the scroll area: otherwise they
+          sit at their place in the full list and stretch the page. */}
       <div
         ref={setScrollRoot}
         role="region"
         aria-labelledby="expense-history-title"
         tabIndex={0}
-        className="max-h-(--history-max-height) overflow-y-auto overscroll-contain rounded-b-xl outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+        className="relative max-h-(--history-max-height) overflow-y-auto overscroll-contain rounded-b-xl outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
       >
         {loadFailure && (
           <div className="p-3">
