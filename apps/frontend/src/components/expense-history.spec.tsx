@@ -68,6 +68,22 @@ function range(from: number, to: number): Expense[] {
   })
 }
 
+const processingImport: StatementImport = {
+  id: "imp_1",
+  status: "PROCESSING",
+  kind: "PDF",
+  imageCount: 0,
+  fileName: "resumen.pdf",
+  failureReason: null,
+  createdAt: "2026-11-28T12:00:00.000Z",
+  finishedAt: null,
+  statement: null,
+  summary: null,
+  totalsCheck: null,
+  undoneAt: null,
+  created: { cardAccounts: [], cards: [], cardholders: [], upcomingInstallments: [] },
+}
+
 const page = (items: Expense[], nextCursor: string | null) => jsonResponse(200, { items, nextCursor })
 
 function shownExpenses(): string[] {
@@ -153,6 +169,45 @@ describe("Expense history (Historial)", () => {
     expect(screen.queryByRole("status", { name: "Cargando más gastos" })).not.toBeInTheDocument()
   })
 
+  it("shows skeletons instead of \"Ver más gastos\" while the next page loads", async () => {
+    let release!: (response: Response) => void
+    routeFetch({
+      [FIRST_PAGE]: [page(range(0, 24), "c1")],
+      [SECOND_PAGE]: [() => new Promise<Response>((resolve) => (release = resolve))],
+    })
+
+    render(<ExpensesManager viewerId="user_1" />)
+    await screen.findByText("Gasto 0")
+    expect(screen.queryByRole("status", { name: "Cargando más gastos" })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "Ver más gastos" }))
+
+    expect(await screen.findByRole("status", { name: "Cargando más gastos" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Ver más gastos" })).not.toBeInTheDocument()
+
+    await act(async () => release(page(range(25, 49), "c2")))
+
+    expect(screen.queryByRole("status", { name: "Cargando más gastos" })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Ver más gastos" })).toBeInTheDocument()
+  })
+
+  it("explains a failed first load without the empty state, and retries", async () => {
+    routeFetch({
+      [FIRST_PAGE]: [() => Promise.reject(new TypeError("Failed to fetch")), page(range(0, 4), null)],
+    })
+
+    render(<ExpensesManager viewerId="user_1" />)
+
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent("No pudimos cargar tus gastos. Revisá tu conexión y probá otra vez.")
+    expect(screen.queryByText("Todavía no cargaste ningún gasto.")).not.toBeInTheDocument()
+
+    fireEvent.click(within(alert).getByRole("button", { name: "Reintentar" }))
+
+    expect(await screen.findByText("Gasto 4")).toBeInTheDocument()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  })
+
   it("loads more with the button, then says when nothing is left", async () => {
     routeFetch({
       [FIRST_PAGE]: [page(range(0, 24), "c1")],
@@ -205,7 +260,9 @@ describe("Expense history (Historial)", () => {
 
     FakeIntersectionObserver.reachEnd()
 
-    expect(await screen.findByText("No pudimos cargar más gastos.")).toBeInTheDocument()
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "No pudimos cargar más gastos. Algo falló de nuestro lado. Probá otra vez."
+    )
     expect(shownExpenses()).toHaveLength(25)
 
     // The sentinel doesn't keep retrying on its own.
@@ -309,6 +366,32 @@ describe("Expense history (Historial)", () => {
       expect(shownExpenses()).toHaveLength(24)
     })
 
+    it("shows a new Expense dated before the oldest row on screen but after where the next page starts", async () => {
+      // The next page resumes after Gasto 24 (2026-02-05, "e024"). Once it is
+      // deleted the oldest row on screen is Gasto 23 (2026-02-06), but an
+      // Expense on 2026-02-05 with a newer id still belongs to what is loaded:
+      // the next page will never bring it.
+      const created = expense(100, "2026-02-05")
+      routeFetch({
+        [FIRST_PAGE]: [page(loaded, "c1")],
+        "DELETE /api/expenses/e024": [jsonResponse(204, null)],
+        "GET /api/expense-categories?q=Super": [
+          jsonResponse(200, [{ id: "cat_super", name: "Supermercado", source: "SYSTEM" }]),
+        ],
+        "POST /api/expenses": [jsonResponse(201, created)],
+      })
+      render(<ExpensesManager viewerId="user_1" />)
+      await screen.findByText("Gasto 0")
+
+      fireEvent.click(screen.getByRole("button", { name: "Eliminar Gasto 24" }))
+      fireEvent.click(screen.getByRole("button", { name: "Sí, eliminar" }))
+      await waitFor(() => expect(screen.queryByText("Gasto 24")).not.toBeInTheDocument())
+
+      await createExpense(created)
+
+      await waitFor(() => expect(shownExpenses().at(-1)).toBe("Gasto 100"))
+    })
+
     it("removes a deleted Expense right away", async () => {
       routeFetch({
         [FIRST_PAGE]: [page(loaded, "c1")],
@@ -325,22 +408,49 @@ describe("Expense history (Historial)", () => {
     })
   })
 
+  it("doesn't load more from the old cursor while the history reloads", async () => {
+    const imported = expense(200, "2026-03-05")
+    let releaseReload!: (response: Response) => void
+    let pollRelease!: () => void
+    const polled = new Promise<void>((resolve) => (pollRelease = resolve))
+    routeFetch({
+      [FIRST_PAGE]: [
+        page(range(0, 24), "c1"),
+        () => new Promise<Response>((resolve) => (releaseReload = resolve)),
+      ],
+      [SECOND_PAGE]: [page(range(25, 49), "c2")],
+      "GET /api/expenses?cursor=c9": [page(range(24, 30), null)],
+      [ACTIVE_IMPORTS]: [
+        jsonResponse(200, [processingImport]),
+        async () => {
+          await polled
+          return jsonResponse(200, [{ ...processingImport, status: "COMPLETED", finishedAt: "2026-11-28T12:01:00.000Z" }])
+        },
+      ],
+    })
+
+    render(<ExpensesManager viewerId="user_1" importPollIntervalMs={20} />)
+    await screen.findByText("Gasto 0")
+
+    pollRelease()
+    await waitFor(() => expect(callsTo("/api/expenses")).toHaveLength(2))
+
+    // The User reaches the end while the reload is on its way.
+    FakeIntersectionObserver.reachEnd()
+    fireEvent.click(screen.getByRole("button", { name: "Ver más gastos" }))
+    expect(callsTo("/api/expenses?cursor=c1")).toHaveLength(0)
+
+    await act(async () => releaseReload(page([imported, ...range(0, 23)], "c9")))
+    expect(await screen.findByText("Gasto 200")).toBeInTheDocument()
+    expect(shownExpenses()).toHaveLength(25)
+
+    // Once it answered, more pages continue from the new cursor.
+    fireEvent.click(screen.getByRole("button", { name: "Ver más gastos" }))
+    expect(await screen.findByText("Gasto 30")).toBeInTheDocument()
+    expect(callsTo("/api/expenses?cursor=c1")).toHaveLength(0)
+  })
+
   it("reloads from the first page once a Statement import completes", async () => {
-    const processing: StatementImport = {
-      id: "imp_1",
-      status: "PROCESSING",
-      kind: "PDF",
-      imageCount: 0,
-      fileName: "resumen.pdf",
-      failureReason: null,
-      createdAt: "2026-11-28T12:00:00.000Z",
-      finishedAt: null,
-      statement: null,
-      summary: null,
-      totalsCheck: null,
-      undoneAt: null,
-      created: { cardAccounts: [], cards: [], cardholders: [], upcomingInstallments: [] },
-    }
     const imported = expense(200, "2026-03-05")
     let pollRelease!: () => void
     const polled = new Promise<void>((resolve) => (pollRelease = resolve))
@@ -348,10 +458,10 @@ describe("Expense history (Historial)", () => {
       [FIRST_PAGE]: [page(range(0, 24), "c1"), page([imported, ...range(0, 23)], "c9")],
       [SECOND_PAGE]: [page(range(25, 49), "c2")],
       [ACTIVE_IMPORTS]: [
-        jsonResponse(200, [processing]),
+        jsonResponse(200, [processingImport]),
         async () => {
           await polled
-          return jsonResponse(200, [{ ...processing, status: "COMPLETED", finishedAt: "2026-11-28T12:01:00.000Z" }])
+          return jsonResponse(200, [{ ...processingImport, status: "COMPLETED", finishedAt: "2026-11-28T12:01:00.000Z" }])
         },
       ],
     })

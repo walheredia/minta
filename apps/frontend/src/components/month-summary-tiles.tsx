@@ -2,7 +2,7 @@ import { LoadError } from "@/components/load-error"
 import { StatTile } from "@/components/stat-tile"
 import { Card } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
-import type { Currency } from "@/lib/expenses"
+import { expenseCount, type Currency } from "@/lib/expenses"
 import type { ExpenseSummaryState } from "@/lib/use-expense-summary"
 
 const TILES: { currency: Currency; label: string }[] = [
@@ -11,7 +11,7 @@ const TILES: { currency: Currency; label: string }[] = [
 ]
 
 function monthCount(count: number): string {
-  return count === 0 ? "Ningún gasto este mes" : count === 1 ? "1 gasto este mes" : `${count} gastos este mes`
+  return count === 0 ? "Ningún gasto este mes" : `${expenseCount(count)} este mes`
 }
 
 /** Matches `StatTile`: overline and badge, the figure, the meta line. */
@@ -47,7 +47,7 @@ export function MonthSummaryTiles({ state, onRetry }: MonthSummaryTilesProps) {
   }
 
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+    <div className="grid grid-cols-2 gap-3 sm:gap-4">
       {TILES.map(({ currency, label }) =>
         state.status === "loading" ? (
           <TileSkeleton key={currency} />

@@ -83,6 +83,11 @@ const CURRENCY_FORMATTERS: Record<Currency, Intl.NumberFormat> = {
   USD: new Intl.NumberFormat("es-AR", { style: "currency", currency: "USD" }),
 }
 
+/** "1 gasto", "12 gastos". */
+export function expenseCount(count: number): string {
+  return count === 1 ? "1 gasto" : `${count} gastos`
+}
+
 /** Formats an amount using Argentine thousands/decimal separators for the given currency. */
 export function formatAmount(amount: string | number, currency: Currency): string {
   return CURRENCY_FORMATTERS[currency].format(Number(amount))

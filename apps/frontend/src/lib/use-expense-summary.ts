@@ -49,5 +49,11 @@ export function useExpenseSummary() {
     void refresh()
   }, [refresh])
 
-  return { state, refresh, retry }
+  return {
+    state,
+    /** The Household's number of Expenses; null until the summary loads. */
+    totalCount: state.status === "loaded" ? state.summary.totalCount : null,
+    refresh,
+    retry,
+  }
 }

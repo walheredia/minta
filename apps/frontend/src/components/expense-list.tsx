@@ -6,6 +6,7 @@ import {
   ExpenseClassificationFields,
   useExpenseClassification,
 } from "@/components/expense-classification-fields"
+import { LoadError, type LoadFailure } from "@/components/load-error"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -14,8 +15,9 @@ import { Label } from "@/components/ui/label"
 import { Select } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
-import { MISSING_CATEGORY_MESSAGE, formatAmount, hasRememberableMerchant } from "@/lib/expenses"
+import { MISSING_CATEGORY_MESSAGE, expenseCount, formatAmount, hasRememberableMerchant } from "@/lib/expenses"
 import type { Currency, Expense, ExpenseInput } from "@/lib/expenses"
+import type { HistoryPagination } from "@/lib/use-expense-history"
 
 interface ExpenseListProps {
   expenses: Expense[]
@@ -29,16 +31,20 @@ interface ExpenseListProps {
   viewerId: string
   /** The Household's number of Expenses, for the header; null while unknown. */
   totalCount?: number | null
-  /** More pages exist after the loaded ones. */
-  hasMore?: boolean
-  /** The next page is on its way. */
-  loadingMore?: boolean
-  /** The last attempt at the next page failed. */
-  loadMoreFailed?: boolean
-  /** Nothing is left to load and the history is long enough to say so. */
-  reachedEnd?: boolean
-  /** Asks for the next page; called by the end-of-list sentinel and "Ver más gastos". */
-  onLoadMore?: () => void
+  /** The end of the list: more pages, the next one loading or failed, or nothing left. */
+  pagination?: HistoryPagination
+  /** Why the history didn't load, if it didn't; shown in place of the empty state. */
+  loadFailure?: LoadFailure | null
+  /** Loads the history again after `loadFailure`. */
+  onRetry?: () => void
+}
+
+const NO_PAGINATION: HistoryPagination = {
+  hasMore: false,
+  loadingMore: false,
+  loadMoreFailure: null,
+  reachedEnd: false,
+  onLoadMore: () => {},
 }
 
 function toDateInputValue(occurredAt: string): string {
@@ -246,10 +252,10 @@ function ListSkeleton({ className }: { className?: string }) {
       {[0, 1, 2].map((row) => (
         <div key={row} className="flex items-center justify-between gap-4 px-5 py-4">
           <div className="flex flex-col gap-2">
-            <Skeleton className="h-4 w-40" />
-            <Skeleton className="h-3 w-20" />
+            <Skeleton className="h-4 w-40 dark:bg-foreground/10" />
+            <Skeleton className="h-3 w-20 dark:bg-foreground/10" />
           </div>
-          <Skeleton className="h-4 w-24" />
+          <Skeleton className="h-4 w-24 dark:bg-foreground/10" />
         </div>
       ))}
     </div>
@@ -285,32 +291,20 @@ function EndOfListSentinel({ onVisible, itemCount }: { onVisible: () => void; it
   return <div ref={ref} aria-hidden className="h-px" />
 }
 
-interface ListFooterProps {
-  itemCount: number
-  hasMore: boolean
-  loadingMore: boolean
-  loadMoreFailed: boolean
-  reachedEnd: boolean
-  onLoadMore: () => void
-}
-
 // The end of the history: placeholders while the next page loads, a retry
 // when it failed, "Ver más gastos" while more exist, and a quiet line once
 // nothing is left.
-function ListFooter({ itemCount, hasMore, loadingMore, loadMoreFailed, reachedEnd, onLoadMore }: ListFooterProps) {
-  if (loadMoreFailed) {
+function ListFooter({
+  itemCount,
+  pagination: { hasMore, loadingMore, loadMoreFailure, reachedEnd, onLoadMore },
+}: {
+  itemCount: number
+  pagination: HistoryPagination
+}) {
+  if (loadMoreFailure) {
     return (
-      <div
-        role="alert"
-        className="flex items-center justify-between gap-3 border-t px-5 py-3 text-sm"
-      >
-        <span className="flex items-center gap-2 text-destructive">
-          <CircleAlert aria-hidden className="size-4 shrink-0" />
-          No pudimos cargar más gastos.
-        </span>
-        <Button type="button" variant="outline" size="compact" onClick={onLoadMore}>
-          Reintentar
-        </Button>
+      <div className="border-t p-3">
+        <LoadError title="No pudimos cargar más gastos." failure={loadMoreFailure} onRetry={onLoadMore} />
       </div>
     )
   }
@@ -319,23 +313,24 @@ function ListFooter({ itemCount, hasMore, loadingMore, loadMoreFailed, reachedEn
     return (
       <>
         <EndOfListSentinel onVisible={onLoadMore} itemCount={itemCount} />
-        {loadingMore && (
+        {/* While the next page loads the skeletons are the indicator. */}
+        {loadingMore ? (
           <div role="status" aria-label="Cargando más gastos" className="border-t">
             <ListSkeleton />
           </div>
+        ) : (
+          <div className="border-t p-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="compact"
+              className="w-full text-muted-foreground"
+              onClick={onLoadMore}
+            >
+              Ver más gastos
+            </Button>
+          </div>
         )}
-        <div className="border-t p-2">
-          <Button
-            type="button"
-            variant="ghost"
-            size="compact"
-            className="w-full text-muted-foreground"
-            disabled={loadingMore}
-            onClick={onLoadMore}
-          >
-            Ver más gastos
-          </Button>
-        </div>
       </>
     )
   }
@@ -367,11 +362,9 @@ export function ExpenseList({
   loading = false,
   viewerId,
   totalCount,
-  hasMore = false,
-  loadingMore = false,
-  loadMoreFailed = false,
-  reachedEnd = false,
-  onLoadMore = () => {},
+  pagination = NO_PAGINATION,
+  loadFailure = null,
+  onRetry = () => {},
 }: ExpenseListProps) {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null)
@@ -404,15 +397,21 @@ export function ExpenseList({
         </h2>
         {!loading && totalCount != null && totalCount > 0 && (
           <span className="text-xs text-muted-foreground tabular-nums">
-            {totalCount === 1 ? "1 gasto" : `${totalCount} gastos`}
+            {expenseCount(totalCount)}
           </span>
         )}
       </div>
 
+      {loadFailure && (
+        <div className="p-3">
+          <LoadError title="No pudimos cargar tus gastos." failure={loadFailure} onRetry={onRetry} />
+        </div>
+      )}
+
       {loading ? (
         <ListSkeleton />
       ) : expenses.length === 0 ? (
-        <EmptyState />
+        !loadFailure && <EmptyState />
       ) : (
         <ul aria-labelledby="expense-history-title" className="divide-y">
           {expenses.map((expense) => (
@@ -523,14 +522,7 @@ export function ExpenseList({
       )}
 
       {!loading && expenses.length > 0 && (
-        <ListFooter
-          itemCount={expenses.length}
-          hasMore={hasMore}
-          loadingMore={loadingMore}
-          loadMoreFailed={loadMoreFailed}
-          reachedEnd={reachedEnd}
-          onLoadMore={onLoadMore}
-        />
+        <ListFooter itemCount={expenses.length} pagination={pagination} />
       )}
     </Card>
   )
