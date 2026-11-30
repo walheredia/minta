@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+// The frontend mirrors this as `PAGE_SIZE` in apps/frontend/src/lib/use-expense-history.ts.
 export const DEFAULT_PAGE_SIZE = 25;
 export const MAX_PAGE_SIZE = 100;
 
@@ -9,17 +10,27 @@ export interface ExpenseCursor {
   id: string;
 }
 
-const cursorPayloadSchema = z.object({ o: z.iso.datetime(), i: z.string().min(1) });
+/**
+ * The cursor as it travels: base64url-encoded JSON. The keys are one letter
+ * only to keep the token short in URLs; they never leave this file, which
+ * maps them to and from {@link ExpenseCursor}.
+ */
+const cursorWireSchema = z
+  .object({ o: z.iso.datetime(), i: z.string().min(1) })
+  .transform(({ o, i }): ExpenseCursor => ({ occurredAt: new Date(o), id: i }));
+
+type CursorWire = z.input<typeof cursorWireSchema>;
 
 /** The opaque `nextCursor` the client sends back as `cursor`. */
 export function encodeCursor({ occurredAt, id }: ExpenseCursor): string {
-  return Buffer.from(JSON.stringify({ o: occurredAt.toISOString(), i: id })).toString('base64url');
+  const wire: CursorWire = { o: occurredAt.toISOString(), i: id };
+  return Buffer.from(JSON.stringify(wire)).toString('base64url');
 }
 
 function decodeCursor(raw: string): ExpenseCursor | null {
   try {
-    const parsed = cursorPayloadSchema.safeParse(JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')));
-    return parsed.success ? { occurredAt: new Date(parsed.data.o), id: parsed.data.i } : null;
+    const parsed = cursorWireSchema.safeParse(JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')));
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }

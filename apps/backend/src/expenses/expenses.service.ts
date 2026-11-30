@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '../generated/prisma/client.js';
+import { Currency, Prisma } from '../generated/prisma/client.js';
 import { ExpenseCategoriesService } from '../expense-categories/expense-categories.service.js';
 import { displayName } from '../households/display-name.js';
 import { householdIdOf } from '../households/household-of.js';
@@ -10,11 +10,8 @@ import { CreateExpenseDto } from './create-expense.schema.js';
 import { UpdateExpenseDto } from './update-expense.schema.js';
 import { encodeCursor } from './list-expenses.schema.js';
 import type { ExpenseCursor } from './list-expenses.schema.js';
-
-/** The current calendar month in UTC, as `YYYY-MM`. */
-function currentMonth(): string {
-  return new Date().toISOString().slice(0, 7);
-}
+import { currentCalendarMonth, formatCalendarMonth } from './expense-summary.schema.js';
+import type { CalendarMonth } from './expense-summary.schema.js';
 
 const categorySelect = { select: { id: true, name: true } } as const;
 
@@ -148,14 +145,13 @@ export class ExpensesService {
    * The Gastos summary: per Currency, the month's total and count (never
    * summed or converted into one another, ADR 0002), plus how many Expenses
    * the Household has in all. Months are calendar months in UTC, as Expense
-   * dates are stored at UTC midnight. `month` is `YYYY-MM`.
+   * dates are stored at UTC midnight. The response names the month as `YYYY-MM`.
    */
-  async monthlySummary(userId: string, month: string = currentMonth()) {
+  async monthlySummary(userId: string, { year, month }: CalendarMonth = currentCalendarMonth()) {
     const householdId = await householdIdOf(this.prisma, userId);
-    const [year, monthNumber] = month.split('-').map(Number);
     const occurredAt = {
-      gte: new Date(Date.UTC(year, monthNumber - 1, 1)),
-      lt: new Date(Date.UTC(year, monthNumber, 1)),
+      gte: new Date(Date.UTC(year, month - 1, 1)),
+      lt: new Date(Date.UTC(year, month, 1)),
     };
     const [totalCount, perCurrency] = await Promise.all([
       this.prisma.expense.count({ where: { householdId } }),
@@ -166,14 +162,18 @@ export class ExpensesService {
         _count: { _all: true },
       }),
     ]);
-    const forCurrency = (currency: 'ARS' | 'USD') => {
+    const forCurrency = (currency: Currency) => {
       const row = perCurrency.find((group) => group.currency === currency);
       return {
         total: (row?._sum.amount ?? new Prisma.Decimal(0)).toFixed(2),
         count: row?._count._all ?? 0,
       };
     };
-    return { month, totalCount, currencies: { ARS: forCurrency('ARS'), USD: forCurrency('USD') } };
+    return {
+      month: formatCalendarMonth({ year, month }),
+      totalCount,
+      currencies: { ARS: forCurrency(Currency.ARS), USD: forCurrency(Currency.USD) },
+    };
   }
 
   /**
