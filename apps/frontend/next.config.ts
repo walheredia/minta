@@ -19,7 +19,8 @@ const nextConfig: NextConfig = {
     return [
       {
         source: "/api/:path*",
-        destination: "http://localhost:3001/api/:path*",
+        // API_PROXY_TARGET lets several dev setups (e.g. parallel worktrees) run side by side.
+        destination: `${process.env.API_PROXY_TARGET ?? "http://localhost:3001"}/api/:path*`,
       },
     ];
   },

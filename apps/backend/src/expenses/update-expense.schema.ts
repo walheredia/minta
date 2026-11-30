@@ -8,6 +8,11 @@ export const updateExpenseSchema = z.object({
   category: categoryRefSchema.optional(),
   detail: detailSchema.optional(),
   occurredAt: z.coerce.date().optional(),
+  /**
+   * Imported Expenses only: also make the Expense's category the Household's
+   * Merchant Rule for its Merchant ("Recordar para este comercio").
+   */
+  rememberForMerchant: z.boolean().optional(),
 });
 
 export type UpdateExpenseDto = z.infer<typeof updateExpenseSchema>;

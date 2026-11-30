@@ -291,7 +291,7 @@ describe('ExpenseCategoriesController (e2e)', () => {
         Pruebas: [ADDED_NAME],
       });
 
-      const [expense] = (await agent.get('/api/expenses').expect(200)).body;
+      const [expense] = (await agent.get('/api/expenses').expect(200)).body.items;
       expect(expense.category).toEqual({
         id: expect.any(String),
         name: ADDED_NAME,

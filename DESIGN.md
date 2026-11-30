@@ -60,6 +60,7 @@ Neutrals are **tinted toward the brand hue (~165, mint)** with very low chroma. 
 | `primary` | Brand mint. Primary actions, active nav, focus ring, links. |
 | `gold` | Accent for savings / positive highlights. Use at most once per screen. |
 | `destructive` | Errors and destructive actions only. |
+| `warning` | Something finished but needs a look (e.g. a Statement whose lines don't add up). Icons only, always beside text that says it; body text stays `foreground`. |
 | `chart-1…5` | Data viz series, mint-led and distinguishable in both themes. |
 
 Utilities defined in `globals.css`:
@@ -98,11 +99,13 @@ Rules:
 
 - Radius: `--radius` = 0.75rem. Cards `rounded-xl`, controls `rounded-lg`, pills/badges `rounded-full`.
 - Depth comes from **surface contrast + hairline ring**, not heavy shadows. Light mode may use `shadow-xs`/`shadow-sm` on raised cards; dark mode uses a lighter surface + `ring-1 ring-border`.
+- Raised surfaces are `<Card>` (`ring-1 ring-border`, `shadow-xs`, `dark:shadow-none` built in). An element that can't be a `Card` (a `<ul>`, a link) takes the same look from `cardSurface` in `components/ui/card.tsx`; never hand-roll the ring and shadow.
 - One elevated layer at a time (a dialog over a page, not cards inside cards inside cards).
 
 ### Controls
 
 - Form controls and primary buttons in forms are **`h-10`** (`size="lg"` on `Button`, `h-10` on `Input`/`Select`). The compact `h-8` sizes are for toolbars and dense rows only.
+- Actions inside rows, cards and disclosures (Reintentar, Revisar, Descartar, Deshacer, "Ver los N movimientos") use `size="compact"`: `h-10` on touch screens, `h-8` with a mouse (`pointer-fine:`). Don't hand-roll `h-10 pointer-fine:h-8`.
 - Every field has a visible `<Label>`. Placeholder text is an example, never the label.
 - Focus is always visible (`ring-3 ring-ring/50`). Never remove outlines without a replacement.
 - Touch targets ≥ 40px on mobile.
@@ -126,6 +129,7 @@ Rules:
 ### App shell (authenticated area)
 
 - Top bar: wordmark left, primary navigation, user/session actions right (theme toggle, cerrar sesión). Sticky, `backdrop-blur`, hairline bottom border.
+- Sections (Gastos, Tarjetas) sit beside the wordmark from `sm`; below it they move to a second row of the same bar. The current one is `bg-muted text-foreground` with `aria-current="page"`, the rest `text-muted-foreground`.
 - Page header inside content: title + one-line context + primary action aligned right (stacks on mobile).
 
 ### Money
@@ -133,16 +137,26 @@ Rules:
 - Amounts always formatted with `formatAmount` (es-AR separators) and `tabular-nums`, right-aligned in lists/tables.
 - Currency is shown as a small muted badge (`ARS`, `USD`) next to the figure when both currencies can appear.
 - **ARS and USD are never summed or converted into one figure** (ADR 0002). Totals appear as separate stat tiles side by side.
-- Stat tile: overline label, hero figure, optional delta/meta line. No icons-in-colored-circles filler.
+- Stat tile: overline label, hero figure, optional delta/meta line. No icons-in-colored-circles filler. Always the `StatTile` component (overline + Currency badge, hero figure, meta), on every screen, in a `grid-cols-2` row that spans the content width. A Currency the data doesn't deal in (a peso-only Statement) gets no tile, never a "US$ 0,00" one.
 
 ### Lists of records (gastos)
 
 - Rows, not stacked cards: one surface containing the list, rows separated by hairlines, `py-3`, hover `bg-muted/50`.
 - Primary text (description) left, meta (date, currency) muted beneath it, amount right.
 - Below `sm` a row becomes two lines: description + amount on top, date + actions underneath, so descriptions don't collapse to a few characters.
+- The meta line reads: person chip (first name only, full name for screen readers and as `title`), Detail (no minimum width; wraps to a second line, then truncates, so an imported Merchant name stays readable), date. Below `sm` it runs under the amount too, leaving room only for the row actions. Dates in the current year drop the year ("28 nov"); older ones keep it ("24 dic 2025").
 - Row actions (editar, eliminar) are icon buttons or a `…` menu, visible on hover/focus on fine pointers (`pointer-fine:`) and always visible on touch, with 40px touch targets.
 - Edit happens inline in the row, with the same fields in the same order as the add form; from `sm` they sit on one line when they fit and wrap onto a second line otherwise. The add form lives beside the list on desktop (sticky right column) and above it on mobile.
 - Destructive actions confirm inline or in a dialog; the confirm button uses `variant="destructive"`.
+
+### Side-by-side decision (pairs)
+
+Used when the User decides between two records that may be the same thing (e.g. "Posibles duplicados" in an import's review).
+
+- One row per pair inside the section's list surface. The two records sit side by side from `sm` (two equal columns) and stacked below it, each on an inset `bg-muted/50 rounded-lg` area: a `text-xs` muted label saying where it comes from ("Del resumen", "Cargado a mano por Ana"), the description and amount on one line (amount right, `tabular-nums`), date · category muted beneath.
+- The choices sit under the pair as `h-10` outline buttons with `aria-pressed`, full-width stacked on mobile, right-aligned from `sm`. The chosen one gets a `border-primary bg-primary/10` fill and a `CircleCheck` icon (state is never color alone).
+- What a choice will do shows on the record it affects before saving: a record that will be deleted is struck through in muted text with "Se va a borrar" in `text-destructive` (full contrast, no opacity fades).
+- Decisions join the screen's single save action; undecided pairs stay for later.
 
 ### Search-as-you-type (combobox)
 
@@ -157,11 +171,40 @@ Used for picking a record from a large server-side set (e.g. "Tipo de gasto").
 - **States**: loading = 3 skeleton option rows; no results = muted "No encontramos «texto»"; error = inline icon + message + "Reintentar" ghost button; selected = input shows the name plus a clear (×) icon button with `aria-label`.
 - **Validation**: a required combobox left empty reports through the form's `role="alert"` block, marks the field `aria-invalid` and moves focus to it.
 
+### Async job status card
+
+Used for work that runs in the background while the User keeps using the screen (e.g. reading an imported Statement).
+
+- **Placement**: close to the control that started the job and above the data it will change. On Gastos: right under the page header on mobile (before the add form), at the head of the list column on desktop. One card per active job, stacked with `gap-2`, newest first. Nothing is rendered when there are no active jobs.
+- **Anatomy**: a single compact row on a `bg-card` surface with a hairline ring (`rounded-xl`, `px-4 py-3`). A `size-4` state icon on the left, a one-line `text-sm font-medium` headline (truncated, so keep it short and put variable text like file names in the details), and `text-xs text-muted-foreground` details beneath it. Only an icon-only dismiss (`X`, with `aria-label`) sits on the right; a text action (`variant="outline"`) goes under the details, so it never squeezes the text at 390px. 40px touch targets that shrink on fine pointers.
+- **States**: each is told by icon **and** text, never color alone.
+  - *Running*: `LoaderCircle` spinning in `text-primary` (`motion-reduce:` static), a present-tense headline ("Leyendo tu resumen…") and what it works on (the file name, or "3 capturas" for screenshots read together). No actions. `role="status"`.
+  - *Done*: `CircleCheck` in `text-primary`, the result as the headline ("Visa Galicia · cierre 28/11 · 23 gastos") and what else happened beneath, one line each ("Nuevo: …"). Dismissable. `role="status"`.
+  - *Waiting for the User*: `LockKeyhole` in `text-primary`, a headline that says what's missing ("Tu PDF tiene contraseña"), the file name, then the input it needs inline (a labelled `h-10` field with the primary action beside it, "Abrir"). An error stays inline under the field (`CircleAlert`, `text-destructive`, `role="alert"`, field `aria-invalid`) and the field is cleared. Not dismissable. No live-region role on the card: it holds a form.
+  - *Failed*: `CircleAlert` in `text-destructive`, "No pudimos importar el resumen", then the file name, the reason in plain words, and the way out ("Reintentar"). Dismissable. `role="alert"`.
+  - *Done, needs a look*: like *Done*, but `TriangleAlert` in `text-warning` and, in `text-foreground` under the details, what's off and by how much ("Lo que leímos no suma lo mismo que el resumen." / "Faltan $ 1.000,00 y US$ 0,01."). `role="status"`.
+  - *Undo*: a finished job that changed data offers "Deshacer" as a ghost text action in `text-destructive` under the details. It opens an alert dialog that says what goes and what stays, with "Cancelar" and a `variant="destructive"` "Sí, deshacer". While it runs, the button reads "Deshaciendo…". A failure shows inline in the dialog (`role="alert"`) and keeps it open.
+  - *Several finished*: two or more finished jobs (done or failed) fold into one compact row ("3 importaciones listas", or "3 importaciones terminadas · 1 falló" with `CircleAlert` in `text-destructive`) with a "Ver"/"Ocultar" disclosure (`aria-expanded`) that unfolds their cards. Running and waiting jobs always stay as cards. A single finished job stays a card.
+  - Lists in the details don't repeat themselves: summarize ("Visa BBVA (2 tarjetas)") instead of listing labels that read the same.
+- **Usage limits**: a limit on starting jobs shows as one muted `text-xs` line under the control that starts them, only when it matters (2 or fewer left: "Te quedan 2 importaciones de PDF este mes"). At the limit the line says when it renews ("Llegaste al límite de este mes. Se renueva el 1/12.") and the control is disabled; the same words are never repeated in an error block. A page drop zone at the limit shows those words on its overlay instead of inviting the drop (`Ban` icon, muted dashed border) and swallows the drop.
+- **Updates**: the client polls while a job runs (about every 3 s) and stops when none does. When a job finishes and changed data, the affected view reloads in place, without skeletons.
+- **Entering**: `animate-in fade-in slide-in-from-bottom-2`, 200ms.
+
+### File drop zone
+
+Used where a screen takes files (e.g. Statements on Gastos). The whole page is the target, so there is no permanent drop box taking up room.
+
+- **Trigger**: dragging *files* anywhere over the screen. Drags without files (selected text, links) do nothing. The overlay goes away when the drag leaves the window, on drop, or on Esc.
+- **Overlay**: fixed over the whole viewport on `bg-background/80` with `backdrop-blur-sm`, inset `p-4` (`sm:p-6`). Inside, one area with a dashed `border-2 border-primary` on a faint `bg-primary/5`, `rounded-2xl`, centered content: a `size-8` `FileUp` icon in `text-primary` (no circle behind it), the action as a `text-lg font-semibold` headline ("Soltá el resumen para importarlo") and what it takes in `text-sm text-muted-foreground` ("PDF o capturas · hasta 5 archivos"). `fade-in` 150ms, `motion-reduce:` static. `role="status"`.
+- **Validation**: files are checked before anything uploads (count, type, size). A refused drop shows the same inline `role="alert"` error as the picker, under the page header, naming the file and the way out, and starts nothing.
+- **Picker parity**: the screen's import button opens a picker that accepts the same files (`multiple`). On touch screens the button is the only path; the drop zone needs no mobile layout.
+- Conversions the server can't take (HEIC photos) happen in the browser before upload; the button reads "Subiendo…" meanwhile.
+
 ### States (every data view must design all of them)
 
 - **Loading**: skeletons that match the final layout. No bare spinners for page-level loads.
 - **Empty**: icon + one-line explanation + the primary action to fix it ("Cargá tu primer gasto").
-- **Error**: inline message with icon, what happened, and a retry when possible.
+- **Error**: inline message with icon, what happened, and a retry when possible. Page loads use `LoadError`: "No pudimos cargar …" and then why, told apart: no answer is the User's connection ("Revisá tu conexión y probá otra vez."), a failed answer is ours ("Algo falló de nuestro lado. Probá otra vez."). A job that failed gets its own screen state: `CircleAlert` in `text-destructive`, what happened, the reason, and "Reintentar".
 - **Success**: brief inline confirmation; avoid toasts for things that are already visible on screen.
 
 ## Anti-patterns (reject in review)

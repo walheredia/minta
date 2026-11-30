@@ -15,11 +15,6 @@ enum Currency {
   USD
 }
 
-enum ExpenseVisibility {
-  PERSONAL
-  SHARED
-}
-
 model User {
   id           String   @id @default(cuid())
   email        String   @unique
@@ -32,6 +27,10 @@ model User {
   expenses             Expense[]
   refreshTokens        RefreshToken[]
   createdCategories    HouseholdExpenseCategory[]
+  cardholders          Cardholder[]
+  statementImports     StatementImport[]
+  merchantRules        MerchantRule[]
+  replacedExpenses     ReplacedExpense[]
 }
 
 model RefreshToken {
@@ -54,9 +53,14 @@ model Household {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  members    HouseholdMember[]
-  expenses   Expense[]
-  categories HouseholdExpenseCategory[]
+  members              HouseholdMember[]
+  expenses             Expense[]
+  categories           HouseholdExpenseCategory[]
+  cardholders          Cardholder[]
+  cardAccounts         CardAccount[]
+  statementImports     StatementImport[]
+  upcomingInstallments UpcomingInstallment[]
+  merchantRules        MerchantRule[]
 }
 
 model HouseholdMember {
@@ -81,7 +85,9 @@ model SystemExpenseCategory {
   normalizedKey String @unique @db.VarChar(40)
   groupName     String @db.VarChar(40)
 
-  expenses Expense[]
+  expenses      Expense[]
+  merchantRules MerchantRule[]
+  replaced      ReplacedExpense[]
 }
 
 // Expense Categories created by a Household's members, visible only to that
@@ -94,36 +100,365 @@ model HouseholdExpenseCategory {
   createdByUserId String
   createdAt       DateTime @default(now())
 
-  household Household @relation(fields: [householdId], references: [id])
-  createdBy User      @relation(fields: [createdByUserId], references: [id])
-  expenses  Expense[]
+  household     Household         @relation(fields: [householdId], references: [id])
+  createdBy     User              @relation(fields: [createdByUserId], references: [id])
+  expenses      Expense[]
+  merchantRules MerchantRule[]
+  replaced      ReplacedExpense[]
 
   @@unique([householdId, normalizedKey])
 }
 
 model Expense {
-  id          String            @id @default(cuid())
-  amount      Decimal           @db.Decimal(12, 2)
-  currency    Currency
-  detail      String?           @db.VarChar(200)
-  occurredAt  DateTime
-  visibility  ExpenseVisibility @default(PERSONAL)
-  createdAt   DateTime          @default(now())
-  updatedAt   DateTime          @updatedAt
+  id         String   @id @default(cuid())
+  amount     Decimal  @db.Decimal(12, 2)
+  currency   Currency
+  detail     String?  @db.VarChar(200)
+  occurredAt DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
+  // Who recorded it. Visibility and edit rights come from the Household (ADR 0006).
   userId      String
-  householdId String?
+  householdId String
 
   // Exactly one of these is set (CHECK constraint in the migration, ADR 0004).
   // MySQL forbids referential actions on columns used in a CHECK, hence Restrict.
   systemCategoryId    String?
   householdCategoryId String?
 
-  user              User                      @relation(fields: [userId], references: [id])
-  household         Household?                @relation(fields: [householdId], references: [id])
-  systemCategory    SystemExpenseCategory?    @relation(fields: [systemCategoryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  householdCategory HouseholdExpenseCategory? @relation(fields: [householdCategoryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  // Set on Expenses recorded by a Statement Import; null for hand-entered ones.
+  statementImportId String?
+  cardholderId      String?
+  merchantKey       String? @db.VarChar(120)
+  merchantName      String? @db.VarChar(120)
+  // An imported Expense classified by an unsure guess, waiting for the User's review.
+  pendingReview     Boolean @default(false)
+
+  user                 User                      @relation(fields: [userId], references: [id])
+  household            Household                 @relation(fields: [householdId], references: [id])
+  systemCategory       SystemExpenseCategory?    @relation(fields: [systemCategoryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  householdCategory    HouseholdExpenseCategory? @relation(fields: [householdCategoryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  statementImport      StatementImport?          @relation(fields: [statementImportId], references: [id])
+  cardholder           Cardholder?               @relation(fields: [cardholderId], references: [id])
+  statementLine        StatementLine?
+  duplicatesAsImported PossibleDuplicate[]       @relation("PossibleDuplicateImported")
+  duplicatesAsManual   PossibleDuplicate[]       @relation("PossibleDuplicateManual")
 
   @@index([userId, occurredAt])
   @@index([householdId, occurredAt])
+  @@index([householdId, pendingReview])
+}
+
+enum StatementImportKind {
+  PDF
+  IMAGES
+}
+
+enum StatementImportStatus {
+  PROCESSING
+  NEEDS_PASSWORD
+  READY_FOR_REVIEW
+  COMPLETED
+  FAILED
+}
+
+enum StatementLineKind {
+  PURCHASE
+  INSTALLMENT
+  TAX
+  INTEREST
+  FEE
+  PAYMENT
+  REFUND
+  // Balance movements that are neither spending nor payments (debt
+  // transfers, previous USD balance converted to pesos). Ignored like payments.
+  ADJUSTMENT
+}
+
+enum UpcomingInstallmentStatus {
+  PENDING
+  // Expected on an imported Statement that didn't bill it ("No apareció").
+  MISSING
+  DISMISSED
+  // Billed by a later Statement: it became that Statement's Expense.
+  BILLED
+}
+
+// The person a Card belongs to. Not necessarily a User: a spouse without a
+// Minta account is a Cardholder too, optionally linked to a User later.
+model Cardholder {
+  id                         String   @id @default(cuid())
+  householdId                String
+  name                       String   @db.VarChar(120)
+  // Matching key: case, accents and spacing removed (exact match only).
+  normalizedName             String   @db.VarChar(120)
+  userId                     String?
+  // The import that created it, to announce it in that import's result.
+  createdByStatementImportId String?
+  createdAt                  DateTime @default(now())
+
+  household             Household        @relation(fields: [householdId], references: [id])
+  user                  User?            @relation(fields: [userId], references: [id])
+  createdByImport       StatementImport? @relation("CardholderCreatedBy", fields: [createdByStatementImportId], references: [id], onDelete: SetNull)
+  cards                 Card[]
+  primaryOfCardAccounts CardAccount[]
+  expenses              Expense[]
+  statementLines        StatementLine[]
+
+  @@unique([householdId, normalizedName])
+  @@unique([householdId, userId])
+}
+
+// A credit card account at an issuer: one Statement per closing date, one or
+// more Cards (a unified Statement lists several).
+model CardAccount {
+  id                         String   @id @default(cuid())
+  householdId                String
+  issuer                     String   @db.VarChar(80)
+  // Last digits of the account number; some issuers (Naranja X) print none.
+  accountSuffix              String?  @db.VarChar(20)
+  primaryCardholderId        String
+  // How the account is recognised on the next Statement: "acct:<suffix>", or
+  // "holder:<primaryCardholderId>" when the Statement has no account number.
+  identityKey                String   @db.VarChar(200)
+  alias                      String?  @db.VarChar(80)
+  createdByStatementImportId String?
+  createdAt                  DateTime @default(now())
+
+  household            Household             @relation(fields: [householdId], references: [id])
+  primaryCardholder    Cardholder            @relation(fields: [primaryCardholderId], references: [id])
+  createdByImport      StatementImport?      @relation("CardAccountCreatedBy", fields: [createdByStatementImportId], references: [id], onDelete: SetNull)
+  cards                Card[]
+  statementImports     StatementImport[]     @relation("ImportedStatements")
+  upcomingInstallments UpcomingInstallment[]
+
+  @@unique([householdId, issuer, identityKey])
+}
+
+// A card of a Card Account. Statements often print no last four digits, so a
+// Card is identified by its product label ("Visa Gold", "NX Visa") plus the
+// last four when shown.
+model Card {
+  id                         String   @id @default(cuid())
+  cardAccountId              String
+  label                      String   @db.VarChar(60)
+  network                    String?  @db.VarChar(40)
+  lastFour                   String?  @db.Char(4)
+  // Normalized label + "|" + last four (or empty): the matching key.
+  identityKey                String   @db.VarChar(80)
+  cardholderId               String
+  additional                 Boolean  @default(false)
+  createdByStatementImportId String?
+  createdAt                  DateTime @default(now())
+
+  cardAccount     CardAccount      @relation(fields: [cardAccountId], references: [id])
+  cardholder      Cardholder       @relation(fields: [cardholderId], references: [id])
+  createdByImport StatementImport? @relation("CardCreatedBy", fields: [createdByStatementImportId], references: [id], onDelete: SetNull)
+  statementLines  StatementLine[]
+
+  @@unique([cardAccountId, identityKey])
+}
+
+// One uploaded Statement (a PDF, or a group of screenshots) and its
+// background processing. The original file is never stored (ADR 0008).
+model StatementImport {
+  id              String @id @default(cuid())
+  householdId     String
+  startedByUserId String
+
+  // Source
+  kind       StatementImportKind
+  fileName   String              @db.VarChar(255)
+  imageCount Int                 @default(0)
+  // SHA-256 of the uploaded bytes, to refuse the same file twice.
+  fileHash   String              @db.Char(64)
+
+  // Processing
+  status                    StatementImportStatus @default(PROCESSING)
+  failureReason             String?               @db.VarChar(300)
+  failureCountsAgainstQuota Boolean               @default(true)
+
+  // Statement, set once extracted
+  cardAccountId              String?
+  closingDate                DateTime? @db.Date
+  dueDate                    DateTime? @db.Date
+  // Totals check, per Currency. The Statement's balance due ("saldo actual")
+  // carries the previous balance and payments, so the period's declared
+  // charges are balanceDue - previousBalance + payments; they are compared
+  // with the extracted charges (purchases, installments, taxes, interest and
+  // fees, minus refunds).
+  declaredBalanceDueArs      Decimal?  @db.Decimal(14, 2)
+  declaredBalanceDueUsd      Decimal?  @db.Decimal(14, 2)
+  declaredPreviousBalanceArs Decimal?  @db.Decimal(14, 2)
+  declaredPreviousBalanceUsd Decimal?  @db.Decimal(14, 2)
+  // Payments and adjustments that reduced the balance, net (can be negative).
+  declaredPaymentsArs        Decimal?  @db.Decimal(14, 2)
+  declaredPaymentsUsd        Decimal?  @db.Decimal(14, 2)
+  // The period's charges when the Statement prints that subtotal itself.
+  declaredChargesArs         Decimal?  @db.Decimal(14, 2)
+  declaredChargesUsd         Decimal?  @db.Decimal(14, 2)
+  extractedChargesArs        Decimal?  @db.Decimal(14, 2)
+  extractedChargesUsd        Decimal?  @db.Decimal(14, 2)
+  // ADJUSTMENT lines (e.g. "TRANSFERENCIA DEUDA"): in the balance due but
+  // neither charges nor payments, so the derived period charges leave them out.
+  extractedAdjustmentsArs    Decimal?  @db.Decimal(14, 2)
+  extractedAdjustmentsUsd    Decimal?  @db.Decimal(14, 2)
+  // The Statement's "cuotas a vencer" section: per-month aggregates
+  // ([{ month: "YYYY-MM", ARS, USD, includesLaterMonths }]), never per purchase.
+  upcomingInstallmentTotals  Json?
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  finishedAt  DateTime?
+  undoneAt    DateTime?
+  // Hidden from the status cards by the User.
+  dismissedAt DateTime?
+
+  household                    Household             @relation(fields: [householdId], references: [id])
+  startedBy                    User                  @relation(fields: [startedByUserId], references: [id])
+  cardAccount                  CardAccount?          @relation("ImportedStatements", fields: [cardAccountId], references: [id])
+  lines                        StatementLine[]
+  expenses                     Expense[]
+  createdCardholders           Cardholder[]          @relation("CardholderCreatedBy")
+  createdCardAccounts          CardAccount[]         @relation("CardAccountCreatedBy")
+  createdCards                 Card[]                @relation("CardCreatedBy")
+  createdUpcomingInstallments  UpcomingInstallment[] @relation("UpcomingCreatedBy")
+  consumedUpcomingInstallments UpcomingInstallment[] @relation("UpcomingConsumedBy")
+  missedUpcomingInstallments   UpcomingInstallment[] @relation("UpcomingMarkedMissingBy")
+  possibleDuplicates           PossibleDuplicate[]
+  replacedExpenses             ReplacedExpense[]
+
+  @@index([householdId, status])
+  @@index([householdId, fileHash])
+  @@index([cardAccountId, closingDate])
+}
+
+// Every line Claude extracted from a Statement, including those that don't
+// become Expenses (payments, refunds).
+model StatementLine {
+  id                String            @id @default(cuid())
+  statementImportId String
+  cardId            String?
+  // Who spent it, from the Statement's section ("Consumos de <name>"), else the Card's.
+  cardholderId      String?
+  kind              StatementLineKind
+  rawMerchant       String            @db.VarChar(200)
+  merchantName      String            @db.VarChar(120)
+  merchantKey       String?           @db.VarChar(120)
+  date              DateTime?         @db.Date
+  amount            Decimal           @db.Decimal(12, 2)
+  currency          Currency
+  installmentNumber Int?
+  installmentCount  Int?
+  expenseId         String?           @unique
+
+  statementImport StatementImport @relation(fields: [statementImportId], references: [id])
+  card            Card?           @relation(fields: [cardId], references: [id])
+  cardholder      Cardholder?     @relation(fields: [cardholderId], references: [id])
+  expense         Expense?        @relation(fields: [expenseId], references: [id], onDelete: SetNull)
+
+  @@index([statementImportId])
+}
+
+// An installment not billed yet (ADR 0007): never an Expense, reconciled
+// when the Statement that bills it is imported.
+model UpcomingInstallment {
+  id                               String                    @id @default(cuid())
+  householdId                      String
+  cardAccountId                    String
+  merchantKey                      String?                   @db.VarChar(120)
+  merchantName                     String                    @db.VarChar(120)
+  purchaseDate                     DateTime                  @db.Date
+  number                           Int
+  count                            Int
+  amount                           Decimal                   @db.Decimal(12, 2)
+  currency                         Currency
+  // First day of the month whose Statement is expected to bill it.
+  expectedBillingMonth             DateTime                  @db.Date
+  status                           UpcomingInstallmentStatus @default(PENDING)
+  sourceStatementImportId          String
+  consumedByStatementImportId      String?
+  // The import whose Statement should have billed it and didn't, so undoing
+  // that import can make it PENDING again.
+  markedMissingByStatementImportId String?
+  createdAt                        DateTime                  @default(now())
+  updatedAt                        DateTime                  @updatedAt
+
+  household             Household        @relation(fields: [householdId], references: [id])
+  cardAccount           CardAccount      @relation(fields: [cardAccountId], references: [id])
+  sourceImport          StatementImport  @relation("UpcomingCreatedBy", fields: [sourceStatementImportId], references: [id])
+  consumedByImport      StatementImport? @relation("UpcomingConsumedBy", fields: [consumedByStatementImportId], references: [id])
+  markedMissingByImport StatementImport? @relation("UpcomingMarkedMissingBy", fields: [markedMissingByStatementImportId], references: [id])
+
+  @@index([cardAccountId, status, expectedBillingMonth])
+  @@index([cardAccountId, merchantKey, purchaseDate])
+  @@index([householdId, status])
+}
+
+// How a Household classifies a Merchant: applied to that Merchant's lines on
+// later imports, never pending.
+model MerchantRule {
+  id          String @id @default(cuid())
+  householdId String
+  merchantKey String @db.VarChar(120)
+
+  // Exactly one of these is set (CHECK constraint in the migration, ADR 0004).
+  systemCategoryId    String?
+  householdCategoryId String?
+
+  updatedByUserId String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  household         Household                 @relation(fields: [householdId], references: [id])
+  systemCategory    SystemExpenseCategory?    @relation(fields: [systemCategoryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  householdCategory HouseholdExpenseCategory? @relation(fields: [householdCategoryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  updatedBy         User                      @relation(fields: [updatedByUserId], references: [id])
+
+  @@unique([householdId, merchantKey])
+}
+
+// An imported Expense that may repeat one entered by hand (same amount and
+// Currency, dated within 3 days), waiting for the User to keep the imported
+// one or both. Resolving it deletes the row; deleting either Expense too.
+model PossibleDuplicate {
+  id                String   @id @default(cuid())
+  statementImportId String
+  importedExpenseId String
+  manualExpenseId   String
+  createdAt         DateTime @default(now())
+
+  statementImport StatementImport @relation(fields: [statementImportId], references: [id], onDelete: Cascade)
+  importedExpense Expense         @relation("PossibleDuplicateImported", fields: [importedExpenseId], references: [id], onDelete: Cascade)
+  manualExpense   Expense         @relation("PossibleDuplicateManual", fields: [manualExpenseId], references: [id], onDelete: Cascade)
+
+  @@unique([importedExpenseId, manualExpenseId])
+  @@index([statementImportId])
+  @@index([manualExpenseId])
+}
+
+// A hand-entered Expense the review deleted in favour of its imported twin
+// ("Quedarme con el importado"), kept as it was so undoing the import
+// restores it with the same id.
+model ReplacedExpense {
+  id                  String   @id
+  statementImportId   String
+  amount              Decimal  @db.Decimal(12, 2)
+  currency            Currency
+  detail              String?  @db.VarChar(200)
+  occurredAt          DateTime
+  createdAt           DateTime
+  userId              String
+  householdId         String
+  systemCategoryId    String?
+  householdCategoryId String?
+  replacedAt          DateTime @default(now())
+
+  statementImport   StatementImport           @relation(fields: [statementImportId], references: [id], onDelete: Cascade)
+  user              User                      @relation(fields: [userId], references: [id])
+  systemCategory    SystemExpenseCategory?    @relation(fields: [systemCategoryId], references: [id])
+  householdCategory HouseholdExpenseCategory? @relation(fields: [householdCategoryId], references: [id])
+
+  @@index([statementImportId])
 }

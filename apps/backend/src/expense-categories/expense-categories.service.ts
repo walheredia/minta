@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import type { Prisma } from '../generated/prisma/client.js';
+import { householdIdOf } from '../households/household-of.js';
+import type { PrismaExecutor } from '../households/household-of.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { CategoryRef } from './category-ref.schema.js';
 import { normalizeCategoryKey } from './category-name.js';
@@ -27,9 +28,6 @@ interface Candidate extends CategorySuggestion {
   normalizedKey: string;
   usage: number;
 }
-
-/** Anything that can run Prisma queries: the client itself or an open transaction. */
-type PrismaExecutor = Prisma.TransactionClient | PrismaService;
 
 /** Identifies a category across both tables (ids are only unique per table). */
 function usageKey(source: CategorySource, id: string): string {
@@ -61,14 +59,6 @@ function compareCandidates(key: string) {
 export class ExpenseCategoriesService {
   constructor(private readonly prisma: PrismaService) {}
 
-  private async householdIdFor(db: PrismaExecutor, userId: string): Promise<string> {
-    const membership = await db.householdMember.findUniqueOrThrow({
-      where: { userId },
-      select: { householdId: true },
-    });
-    return membership.householdId;
-  }
-
   /**
    * Search-as-you-type over the Expense Categories visible to the User:
    * substring match on the normalized key; the exact match first (so the
@@ -82,7 +72,7 @@ export class ExpenseCategoriesService {
       return [];
     }
 
-    const householdId = await this.householdIdFor(this.prisma, userId);
+    const householdId = await householdIdOf(this.prisma, userId);
     const select = { id: true, name: true, normalizedKey: true } as const;
     const [systemMatches, householdMatches] = await Promise.all([
       this.prisma.systemExpenseCategory.findMany({
@@ -169,7 +159,7 @@ export class ExpenseCategoriesService {
       return { systemCategoryId: category.id, householdCategoryId: null };
     }
 
-    const householdId = await this.householdIdFor(db, userId);
+    const householdId = await householdIdOf(db, userId);
 
     if (ref.source === 'HOUSEHOLD') {
       const category = await db.householdExpenseCategory.findFirst({

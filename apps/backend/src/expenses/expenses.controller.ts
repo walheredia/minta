@@ -7,6 +7,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -16,6 +17,10 @@ import { createExpenseSchema } from './create-expense.schema.js';
 import type { CreateExpenseDto } from './create-expense.schema.js';
 import { updateExpenseSchema } from './update-expense.schema.js';
 import type { UpdateExpenseDto } from './update-expense.schema.js';
+import { expenseSummaryQuerySchema } from './expense-summary.schema.js';
+import type { ExpenseSummaryQuery } from './expense-summary.schema.js';
+import { listExpensesQuerySchema } from './list-expenses.schema.js';
+import type { ListExpensesQuery } from './list-expenses.schema.js';
 import { ExpensesService } from './expenses.service.js';
 
 @Controller('expenses')
@@ -29,8 +34,18 @@ export class ExpensesController {
   }
 
   @Get()
-  findAll(@Req() request: RequestWithUser) {
-    return this.expensesService.findAllForUser(request.user!.id);
+  findPage(@Query({ schema: listExpensesQuerySchema }) query: ListExpensesQuery, @Req() request: RequestWithUser) {
+    return this.expensesService.findPageForHousehold(request.user!.id, query);
+  }
+
+  @Get('summary')
+  summary(@Query({ schema: expenseSummaryQuerySchema }) query: ExpenseSummaryQuery, @Req() request: RequestWithUser) {
+    return this.expensesService.monthlySummary(request.user!.id, query.month);
+  }
+
+  @Get('pending-review/count')
+  pendingReviewCount(@Req() request: RequestWithUser) {
+    return this.expensesService.pendingReviewCount(request.user!.id);
   }
 
   @Patch(':id')
