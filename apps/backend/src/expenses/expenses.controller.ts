@@ -19,6 +19,8 @@ import { updateExpenseSchema } from './update-expense.schema.js';
 import type { UpdateExpenseDto } from './update-expense.schema.js';
 import { expenseSummaryQuerySchema } from './expense-summary.schema.js';
 import type { ExpenseSummaryQuery } from './expense-summary.schema.js';
+import { listExpensesQuerySchema } from './list-expenses.schema.js';
+import type { ListExpensesQuery } from './list-expenses.schema.js';
 import { ExpensesService } from './expenses.service.js';
 
 @Controller('expenses')
@@ -32,10 +34,8 @@ export class ExpensesController {
   }
 
   @Get()
-  findAll(@Query('pendingReview') pendingReview: string | undefined, @Req() request: RequestWithUser) {
-    return this.expensesService.findAllForHousehold(request.user!.id, {
-      pendingReview: pendingReview === 'true',
-    });
+  findPage(@Query({ schema: listExpensesQuerySchema }) query: ListExpensesQuery, @Req() request: RequestWithUser) {
+    return this.expensesService.findPageForHousehold(request.user!.id, query);
   }
 
   @Get('summary')

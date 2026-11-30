@@ -13,6 +13,11 @@ function jsonResponse(status: number, body: unknown) {
   return { ok: status >= 200 && status < 300, status, json: async () => body } as Response
 }
 
+/** A whole history in one page: `GET /api/expenses` with nothing after it. */
+function onePage(items: unknown[]) {
+  return jsonResponse(200, { items, nextCursor: null })
+}
+
 const ACTIVE_IMPORTS = "GET /api/statement-imports?active=true"
 const emptySummary = {
   month: "2026-01",
@@ -60,7 +65,7 @@ const processing = (id: string, fileName: string, extra: Partial<StatementImport
 
 async function renderGastos(routes: Record<string, Response[]> = {}) {
   routeFetch({
-    "GET /api/expenses": [jsonResponse(200, [])],
+    "GET /api/expenses": [onePage([])],
     "GET /api/expenses/summary": [jsonResponse(200, emptySummary)],
     [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
     "POST /api/statement-imports": [jsonResponse(202, [{ id: "imp_1", status: "PROCESSING" }])],

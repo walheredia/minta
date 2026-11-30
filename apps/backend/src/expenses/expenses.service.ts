@@ -8,6 +8,8 @@ import { rememberMerchantRule } from '../statement-imports/review/merchant-rules
 import { completeIfReviewed } from '../statement-imports/review/review-status.js';
 import { CreateExpenseDto } from './create-expense.schema.js';
 import { UpdateExpenseDto } from './update-expense.schema.js';
+import { encodeCursor } from './list-expenses.schema.js';
+import type { ExpenseCursor } from './list-expenses.schema.js';
 
 /** The current calendar month in UTC, as `YYYY-MM`. */
 function currentMonth(): string {
@@ -106,16 +108,40 @@ export class ExpensesService {
     return toExpenseResponse(expense);
   }
 
-  /** The Household's Expenses, newest first; optionally only the Pending Review ones. */
-  async findAllForHousehold(userId: string, filter: { pendingReview?: boolean } = {}) {
+  /**
+   * A page of the Household's Expenses, newest first (ties by id, also
+   * descending); optionally only the Pending Review ones. A page starts
+   * strictly after `cursor`, so Expenses recorded meanwhile never repeat or
+   * skip one in the pages that follow. The `(householdId, occurredAt)` index
+   * serves it: InnoDB appends the primary key to secondary indexes.
+   */
+  async findPageForHousehold(
+    userId: string,
+    { limit, cursor, pendingReview }: { limit: number; cursor?: ExpenseCursor; pendingReview?: boolean },
+  ) {
     const householdId = await householdIdOf(this.prisma, userId);
-    const expenses = await this.prisma.expense.findMany({
-      where: { householdId, ...(filter.pendingReview ? { pendingReview: true } : {}) },
-      orderBy: { occurredAt: 'desc' },
+    const after: Prisma.ExpenseWhereInput = cursor
+      ? {
+          OR: [
+            { occurredAt: { lt: cursor.occurredAt } },
+            { occurredAt: cursor.occurredAt, id: { lt: cursor.id } },
+          ],
+        }
+      : {};
+    // One extra row tells whether another page exists.
+    const rows = await this.prisma.expense.findMany({
+      where: { householdId, ...(pendingReview ? { pendingReview: true } : {}), ...after },
+      orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
+      take: limit + 1,
       ...expenseWithRelations,
     });
 
-    return expenses.map(toExpenseResponse);
+    const items = rows.slice(0, limit);
+    const last = items.at(-1);
+    return {
+      items: items.map(toExpenseResponse),
+      nextCursor: rows.length > limit && last ? encodeCursor(last) : null,
+    };
   }
 
   /**

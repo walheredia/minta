@@ -94,7 +94,7 @@ describe('StatementImportsController (e2e)', () => {
 
   async function expensesOf(agent: Agent): Promise<ExpenseBody[]> {
     const response = await agent.get('/api/expenses').expect(200);
-    return response.body as ExpenseBody[];
+    return response.body.items as ExpenseBody[];
   }
 
   describe('importing a PDF Statement', () => {

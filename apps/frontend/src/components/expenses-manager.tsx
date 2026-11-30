@@ -1,6 +1,5 @@
 "use client"
 
-import { useEffect, useState } from "react"
 import { CircleAlert } from "lucide-react"
 import {
   Card,
@@ -16,19 +15,14 @@ import { ImportStatementButton } from "@/components/import-statement-button"
 import { PendingReviewNotice } from "@/components/pending-review-notice"
 import { StatementImportCards } from "@/components/statement-import-cards"
 import { apiFetch } from "@/lib/api-client"
+import { useExpenseHistory } from "@/lib/use-expense-history"
 import { useExpenseSummary } from "@/lib/use-expense-summary"
 import { useStatementImports } from "@/lib/use-statement-imports"
 import type { Expense, ExpenseInput } from "@/lib/expenses"
 
-function sortByOccurredAtDescending(expenses: Expense[]): Expense[] {
-  return [...expenses].sort(
-    (a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime()
-  )
-}
-
-// Owns the client-side state for the `/gastos` screen: fetches the
-// Household's expenses on mount and keeps the list in sync as new
-// ones are added through `ExpenseForm`.
+// Owns the client-side state for the `/gastos` screen: the history, a page
+// at a time, and the month summary, kept in sync with what the User adds,
+// edits, deletes and imports.
 interface ExpensesManagerProps {
   /** The signed-in User's id, so the list can tell their Expenses from other members'. */
   viewerId: string
@@ -37,58 +31,25 @@ interface ExpensesManagerProps {
 }
 
 export function ExpensesManager({ viewerId, importPollIntervalMs }: ExpensesManagerProps) {
-  const [expenses, setExpenses] = useState<Expense[]>([])
-  const [loadError, setLoadError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [reloadKey, setReloadKey] = useState(0)
-
-  useEffect(() => {
-    let cancelled = false
-
-    async function loadExpenses() {
-      try {
-        const response = await apiFetch("/api/expenses")
-
-        if (!response.ok) {
-          if (!cancelled) setLoadError("No pudimos cargar tus gastos. Probá otra vez.")
-          return
-        }
-
-        const data = (await response.json()) as Expense[]
-        if (!cancelled) {
-          setExpenses(sortByOccurredAtDescending(data))
-          setLoadError(null)
-        }
-      } catch {
-        if (!cancelled) setLoadError("Sin conexión con el servidor. Revisá tu internet y probá otra vez.")
-      } finally {
-        if (!cancelled) setLoading(false)
-      }
-    }
-
-    void loadExpenses()
-
-    return () => {
-      cancelled = true
-    }
-  }, [reloadKey])
-
-  // Declared after the Expenses load so the list is requested first.
+  const history = useExpenseHistory()
+  const expenses = history.items
+  // Declared after the history so the list is requested first.
   const summary = useExpenseSummary()
   const refreshSummary = summary.refresh
+  const reloadHistory = history.reload
 
   const statementImports = useStatementImports({
-    // An import just recorded (or undid) Expenses: fetch the list and the
-    // totals again, without skeletons.
+    // An import just recorded (or undid) Expenses: start the history over
+    // from the first page and fetch the totals again, without skeletons.
     onImported: () => {
-      setReloadKey((key) => key + 1)
+      void reloadHistory()
       void refreshSummary()
     },
     pollIntervalMs: importPollIntervalMs,
   })
 
   function handleCreated(expense: Expense) {
-    setExpenses((previous) => sortByOccurredAtDescending([expense, ...previous]))
+    history.upsert(expense)
     void refreshSummary()
   }
 
@@ -103,9 +64,7 @@ export function ExpensesManager({ viewerId, importPollIntervalMs }: ExpensesMana
       if (!response.ok) return null
 
       const updated = (await response.json()) as Expense
-      setExpenses((previous) =>
-        sortByOccurredAtDescending(previous.map((expense) => (expense.id === id ? updated : expense)))
-      )
+      history.upsert(updated)
       void refreshSummary()
       return updated
     } catch {
@@ -119,7 +78,7 @@ export function ExpensesManager({ viewerId, importPollIntervalMs }: ExpensesMana
 
       if (!response.ok) return false
 
-      setExpenses((previous) => previous.filter((expense) => expense.id !== id))
+      history.remove(id)
       void refreshSummary()
       return true
     } catch {
@@ -197,13 +156,13 @@ export function ExpensesManager({ viewerId, importPollIntervalMs }: ExpensesMana
         </aside>
 
         <div className="flex min-w-0 flex-col gap-6 lg:col-start-1">
-          {loadError && (
+          {history.loadError && (
             <p
               role="alert"
               className="flex items-start gap-2 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive"
             >
               <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-              <span>{loadError}</span>
+              <span>{history.loadError}</span>
             </p>
           )}
 
@@ -217,7 +176,12 @@ export function ExpensesManager({ viewerId, importPollIntervalMs }: ExpensesMana
             viewerId={viewerId}
             totalCount={summary.state.status === "loaded" ? summary.state.summary.totalCount : null}
             expenses={expenses}
-            loading={loading}
+            loading={history.loading}
+            hasMore={history.hasMore}
+            loadingMore={history.loadingMore}
+            loadMoreFailed={history.loadMoreFailed}
+            reachedEnd={history.reachedEnd}
+            onLoadMore={() => void history.loadMore()}
             onEdit={handleEdit}
             onDelete={handleDelete}
           />

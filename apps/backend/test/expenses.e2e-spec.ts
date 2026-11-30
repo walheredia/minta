@@ -110,20 +110,20 @@ describe('ExpensesController (e2e)', () => {
 
       const listed = await agentB.get('/api/expenses').expect(200);
 
-      expect(listed.body).toEqual([
+      expect(listed.body.items).toEqual([
         expect.objectContaining({
           id: expenseId,
           recordedBy: { id: userA.id, name: 'expenses-e2e-household-a' },
         }),
       ]);
-      expect(listed.body[0]).not.toHaveProperty('visibility');
+      expect(listed.body.items[0]).not.toHaveProperty('visibility');
     });
 
     it("lets a member see, edit and delete another member's Expense", async () => {
       const { agentB, expenseId } = await twoMemberHouseholdWithOutsider();
 
       const listed = await agentB.get('/api/expenses').expect(200);
-      expect(listed.body.map((expense: { id: string }) => expense.id)).toEqual([expenseId]);
+      expect(listed.body.items.map((expense: { id: string }) => expense.id)).toEqual([expenseId]);
 
       const updated = await agentB
         .patch(`/api/expenses/${expenseId}`)
@@ -133,14 +133,14 @@ describe('ExpensesController (e2e)', () => {
 
       await agentB.delete(`/api/expenses/${expenseId}`).expect(204);
       const remaining = await agentB.get('/api/expenses').expect(200);
-      expect(remaining.body).toEqual([]);
+      expect(remaining.body.items).toEqual([]);
     });
 
     it("hides a Household's Expenses from a User of another Household", async () => {
       const { agentA, agentOutsider, expenseId } = await twoMemberHouseholdWithOutsider();
 
       const listed = await agentOutsider.get('/api/expenses').expect(200);
-      expect(listed.body).toEqual([]);
+      expect(listed.body.items).toEqual([]);
 
       await agentOutsider
         .patch(`/api/expenses/${expenseId}`)
@@ -149,7 +149,7 @@ describe('ExpensesController (e2e)', () => {
       await agentOutsider.delete(`/api/expenses/${expenseId}`).expect(404);
 
       const stillThere = await agentA.get('/api/expenses').expect(200);
-      expect(stillThere.body).toEqual([
+      expect(stillThere.body.items).toEqual([
         expect.objectContaining({ id: expenseId, detail: 'Compra de A' }),
       ]);
     });
@@ -198,9 +198,9 @@ describe('ExpensesController (e2e)', () => {
       ).toBe('2026-01-10');
 
       const mine = await agent.get('/api/expenses').expect(200);
-      expect(mine.body).toHaveLength(1);
+      expect(mine.body.items).toHaveLength(1);
       const theirs = await otherAgent.get('/api/expenses').expect(200);
-      expect(theirs.body).toEqual([]);
+      expect(theirs.body.items).toEqual([]);
     });
 
     it('treats the Detail as optional, storing a blank one as null', async () => {
@@ -271,7 +271,7 @@ describe('ExpensesController (e2e)', () => {
         .expect(400);
 
       expect(response.body.message).toBe('Tipo de gasto inválido.');
-      expect(await agent.get('/api/expenses').then((r) => r.body)).toEqual([]);
+      expect(await agent.get('/api/expenses').then((r) => r.body.items)).toEqual([]);
     });
 
     it('rejects a Detail longer than 200 characters', async () => {
@@ -350,9 +350,9 @@ describe('ExpensesController (e2e)', () => {
 
       const response = await agent.get('/api/expenses').expect(200);
 
-      expect(response.body).toHaveLength(2);
+      expect(response.body.items).toHaveLength(2);
       expect(
-        response.body.map((expense: { detail: string }) => expense.detail),
+        response.body.items.map((expense: { detail: string }) => expense.detail),
       ).toEqual(['Más reciente', 'Primero']);
     });
 
@@ -383,7 +383,7 @@ describe('ExpensesController (e2e)', () => {
 
       const response = await otherAgent.get('/api/expenses').expect(200);
 
-      expect(response.body).toEqual([]);
+      expect(response.body.items).toEqual([]);
     });
   });
 
@@ -535,7 +535,7 @@ describe('ExpensesController (e2e)', () => {
       await agent.delete(`/api/expenses/${created.body.id}`).expect(204);
 
       const remaining = await agent.get('/api/expenses').expect(200);
-      expect(remaining.body).toEqual([]);
+      expect(remaining.body.items).toEqual([]);
     });
 
     it('returns 404 when trying to delete another user expense, not 403', async () => {
@@ -562,7 +562,7 @@ describe('ExpensesController (e2e)', () => {
       await otherAgent.delete(`/api/expenses/${created.body.id}`).expect(404);
 
       const stillThere = await agent.get('/api/expenses').expect(200);
-      expect(stillThere.body).toHaveLength(1);
+      expect(stillThere.body.items).toHaveLength(1);
     });
 
     it('returns 401 without a valid session', async () => {

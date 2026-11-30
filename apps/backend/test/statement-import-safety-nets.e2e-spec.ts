@@ -110,7 +110,7 @@ describe('Statement Import safety nets (e2e)', () => {
         statement: null,
       });
       const expenses = await agent.get('/api/expenses').expect(200);
-      expect(expenses.body).toHaveLength(6);
+      expect(expenses.body.items).toHaveLength(6);
     });
   });
 
@@ -190,7 +190,7 @@ describe('Statement Import safety nets (e2e)', () => {
       await agent.delete(`/api/statement-imports/${result.id}`).expect(204);
 
       const expenses = await agent.get('/api/expenses').expect(200);
-      expect(expenses.body.map((expense: { amount: string }) => expense.amount)).toEqual(['100']);
+      expect(expenses.body.items.map((expense: { amount: string }) => expense.amount)).toEqual(['100']);
       const active = await agent.get('/api/statement-imports?active=true').expect(200);
       expect(active.body).toEqual([]);
       const undone = await agent.get(`/api/statement-imports/${result.id}`).expect(200);
@@ -209,7 +209,7 @@ describe('Statement Import safety nets (e2e)', () => {
       expect(again.statement.cardAccount.id).toBe(first.statement.cardAccount.id);
       expect(again.created).toMatchObject({ cardAccounts: [], cards: [], cardholders: [] });
       const expenses = await agent.get('/api/expenses').expect(200);
-      expect(expenses.body).toHaveLength(6);
+      expect(expenses.body.items).toHaveLength(6);
 
       const fromAnotherFile = await importStatement(agent, 'visa-galicia-2026-11', 'downloaded-again');
       expect(fromAnotherFile.status).toBe('FAILED');
@@ -239,7 +239,7 @@ describe('Statement Import safety nets (e2e)', () => {
       await agent.delete(`/api/statement-imports/${result.id}`).expect(204);
 
       const expenses = await agent.get('/api/expenses').expect(200);
-      expect(expenses.body).toHaveLength(0);
+      expect(expenses.body.items).toHaveLength(0);
       const next = await importStatement(agent, 'review-visa-macro-2026-12');
       const nextPending = (next.review.groups as { merchantName: string }[]).map((group) => group.merchantName);
       expect(nextPending).toEqual(['Kiosco El Pato']);
@@ -323,7 +323,7 @@ describe('Statement Import safety nets (e2e)', () => {
       await outsider.delete(`/api/statement-imports/${result.id}`).expect(404);
 
       const expenses = await agent.get('/api/expenses').expect(200);
-      expect(expenses.body).toHaveLength(6);
+      expect(expenses.body.items).toHaveLength(6);
     });
   });
 });

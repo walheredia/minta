@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, type FormEvent } from "react"
+import { useEffect, useRef, useState, type FormEvent } from "react"
 import { CircleAlert, CircleDot, Pencil, ReceiptText, Trash2, UserRound } from "lucide-react"
 import {
   ExpenseClassificationFields,
@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
+import { cn } from "@/lib/utils"
 import { MISSING_CATEGORY_MESSAGE, formatAmount, hasRememberableMerchant } from "@/lib/expenses"
 import type { Currency, Expense, ExpenseInput } from "@/lib/expenses"
 
@@ -28,6 +29,16 @@ interface ExpenseListProps {
   viewerId: string
   /** The Household's number of Expenses, for the header; null while unknown. */
   totalCount?: number | null
+  /** More pages exist after the loaded ones. */
+  hasMore?: boolean
+  /** The next page is on its way. */
+  loadingMore?: boolean
+  /** The last attempt at the next page failed. */
+  loadMoreFailed?: boolean
+  /** Nothing is left to load and the history is long enough to say so. */
+  reachedEnd?: boolean
+  /** Asks for the next page; called by the end-of-list sentinel and "Ver más gastos". */
+  onLoadMore?: () => void
 }
 
 function toDateInputValue(occurredAt: string): string {
@@ -229,9 +240,9 @@ function CurrencyBadge({ currency }: { currency: Currency }) {
   )
 }
 
-function ListSkeleton() {
+function ListSkeleton({ className }: { className?: string }) {
   return (
-    <div aria-hidden className="divide-y">
+    <div aria-hidden className={cn("divide-y", className)}>
       {[0, 1, 2].map((row) => (
         <div key={row} className="flex items-center justify-between gap-4 px-5 py-4">
           <div className="flex flex-col gap-2">
@@ -243,6 +254,95 @@ function ListSkeleton() {
       ))}
     </div>
   )
+}
+
+/**
+ * Calls `onVisible` when the end of the list comes near the viewport (page
+ * scroll, not an inner scroller). The observer is recreated whenever
+ * `itemCount` changes, so a page too short to push the sentinel away asks
+ * for the next one too.
+ */
+function EndOfListSentinel({ onVisible, itemCount }: { onVisible: () => void; itemCount: number }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const onVisibleRef = useRef(onVisible)
+  useEffect(() => {
+    onVisibleRef.current = onVisible
+  })
+
+  useEffect(() => {
+    const target = ref.current
+    if (!target || typeof IntersectionObserver === "undefined") return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) onVisibleRef.current()
+      },
+      { rootMargin: "0px 0px 400px 0px" }
+    )
+    observer.observe(target)
+    return () => observer.disconnect()
+  }, [itemCount])
+
+  return <div ref={ref} aria-hidden className="h-px" />
+}
+
+interface ListFooterProps {
+  itemCount: number
+  hasMore: boolean
+  loadingMore: boolean
+  loadMoreFailed: boolean
+  reachedEnd: boolean
+  onLoadMore: () => void
+}
+
+// The end of the history: placeholders while the next page loads, a retry
+// when it failed, "Ver más gastos" while more exist, and a quiet line once
+// nothing is left.
+function ListFooter({ itemCount, hasMore, loadingMore, loadMoreFailed, reachedEnd, onLoadMore }: ListFooterProps) {
+  if (loadMoreFailed) {
+    return (
+      <div
+        role="alert"
+        className="flex items-center justify-between gap-3 border-t px-5 py-3 text-sm"
+      >
+        <span className="flex items-center gap-2 text-destructive">
+          <CircleAlert aria-hidden className="size-4 shrink-0" />
+          No pudimos cargar más gastos.
+        </span>
+        <Button type="button" variant="outline" size="compact" onClick={onLoadMore}>
+          Reintentar
+        </Button>
+      </div>
+    )
+  }
+
+  if (hasMore) {
+    return (
+      <>
+        <EndOfListSentinel onVisible={onLoadMore} itemCount={itemCount} />
+        {loadingMore && (
+          <div role="status" aria-label="Cargando más gastos" className="border-t">
+            <ListSkeleton />
+          </div>
+        )}
+        <div className="border-t p-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="compact"
+            className="w-full text-muted-foreground"
+            disabled={loadingMore}
+            onClick={onLoadMore}
+          >
+            Ver más gastos
+          </Button>
+        </div>
+      </>
+    )
+  }
+
+  return reachedEnd ? (
+    <p className="border-t px-5 py-4 text-center text-xs text-muted-foreground">No hay más gastos</p>
+  ) : null
 }
 
 function EmptyState() {
@@ -267,6 +367,11 @@ export function ExpenseList({
   loading = false,
   viewerId,
   totalCount,
+  hasMore = false,
+  loadingMore = false,
+  loadMoreFailed = false,
+  reachedEnd = false,
+  onLoadMore = () => {},
 }: ExpenseListProps) {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null)
@@ -294,7 +399,9 @@ export function ExpenseList({
   return (
     <Card className="gap-0 py-0">
       <div className="flex items-center justify-between border-b px-5 py-3.5">
-        <h2 className="text-sm font-semibold text-foreground">Historial</h2>
+        <h2 id="expense-history-title" className="text-sm font-semibold text-foreground">
+          Historial
+        </h2>
         {!loading && totalCount != null && totalCount > 0 && (
           <span className="text-xs text-muted-foreground tabular-nums">
             {totalCount === 1 ? "1 gasto" : `${totalCount} gastos`}
@@ -307,7 +414,7 @@ export function ExpenseList({
       ) : expenses.length === 0 ? (
         <EmptyState />
       ) : (
-        <ul className="divide-y">
+        <ul aria-labelledby="expense-history-title" className="divide-y">
           {expenses.map((expense) => (
             <li key={expense.id} className="group/row">
               {editingId === expense.id ? (
@@ -413,6 +520,17 @@ export function ExpenseList({
             </li>
           ))}
         </ul>
+      )}
+
+      {!loading && expenses.length > 0 && (
+        <ListFooter
+          itemCount={expenses.length}
+          hasMore={hasMore}
+          loadingMore={loadingMore}
+          loadMoreFailed={loadMoreFailed}
+          reachedEnd={reachedEnd}
+          onLoadMore={onLoadMore}
+        />
       )}
     </Card>
   )

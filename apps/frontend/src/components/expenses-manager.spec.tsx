@@ -12,6 +12,11 @@ function jsonResponse(status: number, body: unknown) {
   } as Response
 }
 
+/** A whole history in one page: `GET /api/expenses` with nothing after it. */
+function onePage(items: unknown[]) {
+  return jsonResponse(200, { items, nextCursor: null })
+}
+
 const ACTIVE_IMPORTS = "GET /api/statement-imports?active=true"
 
 const SUMMARY = "GET /api/expenses/summary"
@@ -106,7 +111,7 @@ describe("ExpensesManager", () => {
 
   it("loads and renders the expense list on mount", async () => {
     routeFetch({
-      "GET /api/expenses": [jsonResponse(200, expenses)],
+      "GET /api/expenses": [onePage(expenses)],
       [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
     })
 
@@ -119,7 +124,7 @@ describe("ExpensesManager", () => {
 
   it("silently refreshes and retries the initial list load when the access token expired", async () => {
     routeFetch({
-      "GET /api/expenses": [jsonResponse(401, {}), jsonResponse(200, expenses)],
+      "GET /api/expenses": [jsonResponse(401, {}), onePage(expenses)],
       "POST /api/auth/refresh": [jsonResponse(200, {})],
       [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
     })
@@ -159,7 +164,7 @@ describe("ExpensesManager", () => {
 
     it("shows each Currency's month total and count, and the Household's total count, from the server", async () => {
       routeFetch({
-        "GET /api/expenses": [jsonResponse(200, expenses)],
+        "GET /api/expenses": [onePage(expenses)],
         [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
         [SUMMARY]: [jsonResponse(200, summary(["123456.78", 12], ["40.50", 1], 87))],
       })
@@ -176,7 +181,7 @@ describe("ExpensesManager", () => {
 
     it("offers a retry when the summary fails, while the list still renders", async () => {
       routeFetch({
-        "GET /api/expenses": [jsonResponse(200, expenses)],
+        "GET /api/expenses": [onePage(expenses)],
         [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
         [SUMMARY]: [jsonResponse(500, {}), jsonResponse(200, summary(["1000", 1], ["0.00", 0], 1))],
       })
@@ -194,7 +199,7 @@ describe("ExpensesManager", () => {
 
     it("refreshes the totals after an Expense is created", async () => {
       routeFetch({
-        "GET /api/expenses": [jsonResponse(200, expenses)],
+        "GET /api/expenses": [onePage(expenses)],
         [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
         "GET /api/expense-categories?q=Super": [jsonResponse(200, [expenses[0].category])],
         "POST /api/expenses": [jsonResponse(201, created)],
@@ -218,7 +223,7 @@ describe("ExpensesManager", () => {
 
     it("refreshes the totals after an Expense is edited", async () => {
       routeFetch({
-        "GET /api/expenses": [jsonResponse(200, expenses)],
+        "GET /api/expenses": [onePage(expenses)],
         [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
         "PATCH /api/expenses/1": [jsonResponse(200, { ...expenses[0], amount: "2000" })],
         [SUMMARY]: [
@@ -238,7 +243,7 @@ describe("ExpensesManager", () => {
 
     it("refreshes the totals after an Expense is deleted", async () => {
       routeFetch({
-        "GET /api/expenses": [jsonResponse(200, expenses)],
+        "GET /api/expenses": [onePage(expenses)],
         [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
         "DELETE /api/expenses/1": [jsonResponse(204, null)],
         [SUMMARY]: [
@@ -259,7 +264,7 @@ describe("ExpensesManager", () => {
 
     it("refreshes the totals once a Statement has been imported", async () => {
       routeFetch({
-        "GET /api/expenses": [jsonResponse(200, expenses), jsonResponse(200, [importedExpense, ...expenses])],
+        "GET /api/expenses": [onePage(expenses), onePage([importedExpense, ...expenses])],
         [ACTIVE_IMPORTS]: [jsonResponse(200, [processing]), jsonResponse(200, [completed])],
         [SUMMARY]: [
           jsonResponse(200, summary(["1000", 1], ["0.00", 0], 1)),
@@ -274,7 +279,7 @@ describe("ExpensesManager", () => {
 
     it("refreshes the totals after an import is undone", async () => {
       routeFetch({
-        "GET /api/expenses": [jsonResponse(200, [importedExpense, ...expenses]), jsonResponse(200, expenses)],
+        "GET /api/expenses": [onePage([importedExpense, ...expenses]), onePage(expenses)],
         [ACTIVE_IMPORTS]: [jsonResponse(200, [completed])],
         "DELETE /api/statement-imports/imp_1": [jsonResponse(204, null)],
         [SUMMARY]: [
@@ -295,7 +300,7 @@ describe("ExpensesManager", () => {
   describe("importing a Statement", () => {
     it("tells the User, before the first import, who reads the Statement and that the file isn't kept", async () => {
       routeFetch({
-        "GET /api/expenses": [jsonResponse(200, expenses)],
+        "GET /api/expenses": [onePage(expenses)],
         [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
       })
 
@@ -309,7 +314,7 @@ describe("ExpensesManager", () => {
 
     it("uploads the picked PDF and shows that it is being read", async () => {
       routeFetch({
-        "GET /api/expenses": [jsonResponse(200, expenses)],
+        "GET /api/expenses": [onePage(expenses)],
         [ACTIVE_IMPORTS]: [jsonResponse(200, []), jsonResponse(200, [processing])],
         "POST /api/statement-imports": [jsonResponse(202, [{ id: "imp_1", status: "PROCESSING" }])],
       })
@@ -330,7 +335,7 @@ describe("ExpensesManager", () => {
 
     it("reloads the Expenses once the Statement has been imported", async () => {
       routeFetch({
-        "GET /api/expenses": [jsonResponse(200, expenses), jsonResponse(200, [importedExpense, ...expenses])],
+        "GET /api/expenses": [onePage(expenses), onePage([importedExpense, ...expenses])],
         [ACTIVE_IMPORTS]: [jsonResponse(200, [processing]), jsonResponse(200, [completed])],
       })
 
@@ -354,7 +359,7 @@ describe("ExpensesManager", () => {
         summary: { ...completed.summary!, pendingReviewCount: 1 },
       }
       routeFetch({
-        "GET /api/expenses": [jsonResponse(200, expenses), jsonResponse(200, [pendingExpense, ...expenses])],
+        "GET /api/expenses": [onePage(expenses), onePage([pendingExpense, ...expenses])],
         [ACTIVE_IMPORTS]: [jsonResponse(200, [processing]), jsonResponse(200, [readyForReview])],
         "GET /api/expenses/pending-review/count": [
           jsonResponse(200, { count: 0, statementImportId: null }),
@@ -373,7 +378,7 @@ describe("ExpensesManager", () => {
 
     it("brings the User back to the oldest import with pending Expenses", async () => {
       routeFetch({
-        "GET /api/expenses": [jsonResponse(200, expenses)],
+        "GET /api/expenses": [onePage(expenses)],
         [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
         "GET /api/expenses/pending-review/count": [jsonResponse(200, { count: 4, statementImportId: "imp_old" })],
       })
@@ -388,7 +393,7 @@ describe("ExpensesManager", () => {
 
     it("shows why an upload was refused", async () => {
       routeFetch({
-        "GET /api/expenses": [jsonResponse(200, expenses)],
+        "GET /api/expenses": [onePage(expenses)],
         [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
         "POST /api/statement-imports": [
           jsonResponse(400, { message: '«resumen.pdf» pesa más de 20 MB.', statusCode: 400 }),
@@ -405,7 +410,7 @@ describe("ExpensesManager", () => {
 
     it("refuses a file that is neither a PDF nor an image without uploading it", async () => {
       routeFetch({
-        "GET /api/expenses": [jsonResponse(200, expenses)],
+        "GET /api/expenses": [onePage(expenses)],
         [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
       })
 
@@ -420,7 +425,7 @@ describe("ExpensesManager", () => {
 
     it("shows that the same Statement was already imported", async () => {
       routeFetch({
-        "GET /api/expenses": [jsonResponse(200, expenses)],
+        "GET /api/expenses": [onePage(expenses)],
         [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
         "POST /api/statement-imports": [
           jsonResponse(409, { message: "Este resumen ya lo importaste el 03/12.", statusCode: 409 }),
@@ -437,7 +442,7 @@ describe("ExpensesManager", () => {
 
     it("undoes an import: its card goes away and the Expenses reload", async () => {
       routeFetch({
-        "GET /api/expenses": [jsonResponse(200, [importedExpense, ...expenses]), jsonResponse(200, expenses)],
+        "GET /api/expenses": [onePage([importedExpense, ...expenses]), onePage(expenses)],
         [ACTIVE_IMPORTS]: [jsonResponse(200, [completed])],
         "DELETE /api/statement-imports/imp_1": [jsonResponse(204, null)],
       })
@@ -455,7 +460,7 @@ describe("ExpensesManager", () => {
 
     it("explains when an import couldn't be undone", async () => {
       routeFetch({
-        "GET /api/expenses": [jsonResponse(200, expenses)],
+        "GET /api/expenses": [onePage(expenses)],
         [ACTIVE_IMPORTS]: [jsonResponse(200, [completed])],
         "DELETE /api/statement-imports/imp_1": [
           jsonResponse(409, { message: "Esta importación ya se deshizo.", statusCode: 409 }),
@@ -481,7 +486,7 @@ describe("ExpensesManager", () => {
 
     it("says how many PDF imports are left once 2 or fewer remain", async () => {
       routeFetch({
-        "GET /api/expenses": [jsonResponse(200, expenses)],
+        "GET /api/expenses": [onePage(expenses)],
         [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
         [QUOTA]: [jsonResponse(200, quota(8))],
       })
@@ -494,7 +499,7 @@ describe("ExpensesManager", () => {
 
     it("uses the singular for the last one", async () => {
       routeFetch({
-        "GET /api/expenses": [jsonResponse(200, expenses)],
+        "GET /api/expenses": [onePage(expenses)],
         [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
         [QUOTA]: [jsonResponse(200, quota(9))],
       })
@@ -506,7 +511,7 @@ describe("ExpensesManager", () => {
 
     it("stays quiet while more than 2 remain", async () => {
       routeFetch({
-        "GET /api/expenses": [jsonResponse(200, expenses)],
+        "GET /api/expenses": [onePage(expenses)],
         [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
         [QUOTA]: [jsonResponse(200, quota(7))],
       })
@@ -520,7 +525,7 @@ describe("ExpensesManager", () => {
 
     it("says how many screenshots are left once 5 or fewer remain", async () => {
       routeFetch({
-        "GET /api/expenses": [jsonResponse(200, expenses)],
+        "GET /api/expenses": [onePage(expenses)],
         [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
         [QUOTA]: [jsonResponse(200, quota(0, 47))],
       })
@@ -533,7 +538,7 @@ describe("ExpensesManager", () => {
 
     it("names both quotas when both run low", async () => {
       routeFetch({
-        "GET /api/expenses": [jsonResponse(200, expenses)],
+        "GET /api/expenses": [onePage(expenses)],
         [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
         [QUOTA]: [jsonResponse(200, quota(9, 49))],
       })
@@ -547,7 +552,7 @@ describe("ExpensesManager", () => {
 
     it("with PDFs spent but screenshots left, keeps the picker open", async () => {
       routeFetch({
-        "GET /api/expenses": [jsonResponse(200, expenses)],
+        "GET /api/expenses": [onePage(expenses)],
         [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
         [QUOTA]: [jsonResponse(200, quota(10))],
       })
@@ -560,7 +565,7 @@ describe("ExpensesManager", () => {
 
     it("with screenshots spent but PDFs left, says so", async () => {
       routeFetch({
-        "GET /api/expenses": [jsonResponse(200, expenses)],
+        "GET /api/expenses": [onePage(expenses)],
         [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
         [QUOTA]: [jsonResponse(200, quota(3, 50))],
       })
@@ -573,7 +578,7 @@ describe("ExpensesManager", () => {
 
     it("at both limits, says when it renews and doesn't offer the picker", async () => {
       routeFetch({
-        "GET /api/expenses": [jsonResponse(200, expenses)],
+        "GET /api/expenses": [onePage(expenses)],
         [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
         [QUOTA]: [jsonResponse(200, quota(10, 50))],
       })
@@ -586,7 +591,7 @@ describe("ExpensesManager", () => {
 
     it("when an upload hits the limit, says it once, in the quota line", async () => {
       routeFetch({
-        "GET /api/expenses": [jsonResponse(200, expenses)],
+        "GET /api/expenses": [onePage(expenses)],
         [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
         [QUOTA]: [jsonResponse(200, quota(7)), jsonResponse(200, quota(10, 50))],
         "POST /api/statement-imports": [
@@ -612,7 +617,7 @@ describe("ExpensesManager", () => {
     it("shows why an upload of more PDFs than remain was refused", async () => {
       const message = "Este mes te queda 1 importación de PDF: elegí un solo resumen."
       routeFetch({
-        "GET /api/expenses": [jsonResponse(200, expenses)],
+        "GET /api/expenses": [onePage(expenses)],
         [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
         [QUOTA]: [jsonResponse(200, quota(9))],
         "POST /api/statement-imports": [jsonResponse(429, { statusCode: 429, message, quota: quota(9) })],
@@ -630,7 +635,7 @@ describe("ExpensesManager", () => {
 
     it("shows nothing about the quota when it can't be loaded", async () => {
       routeFetch({
-        "GET /api/expenses": [jsonResponse(200, expenses)],
+        "GET /api/expenses": [onePage(expenses)],
         [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
         [QUOTA]: [jsonResponse(500, { statusCode: 500 })],
       })

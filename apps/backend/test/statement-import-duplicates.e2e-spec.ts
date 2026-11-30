@@ -109,7 +109,7 @@ describe('Possible duplicates of hand-entered Expenses (e2e)', () => {
 
   async function expenseDetails(agent: Agent): Promise<string[]> {
     const response = await agent.get('/api/expenses').expect(200);
-    return (response.body as ExpenseBody[]).map((expense) => expense.detail ?? '').sort();
+    return (response.body.items as ExpenseBody[]).map((expense) => expense.detail ?? '').sort();
   }
 
   describe('flagging possible duplicates', () => {
@@ -229,7 +229,7 @@ describe('Possible duplicates of hand-entered Expenses (e2e)', () => {
       await agent.delete(`/api/statement-imports/${id}`).expect(204);
 
       const expenses = await agent.get('/api/expenses').expect(200);
-      expect(expenses.body).toEqual([
+      expect(expenses.body.items).toEqual([
         expect.objectContaining({ id: nafta.manual.id, detail: 'Nafta' }),
         expect.objectContaining({
           id: coto.manual.id,

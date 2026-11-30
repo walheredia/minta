@@ -7,6 +7,11 @@ function jsonResponse(status: number, body: unknown) {
   return { ok: status >= 200 && status < 300, status, json: async () => body } as Response
 }
 
+/** A whole history in one page: `GET /api/expenses` with nothing after it. */
+function onePage(items: unknown[]) {
+  return jsonResponse(200, { items, nextCursor: null })
+}
+
 const ACTIVE_IMPORTS = "GET /api/statement-imports?active=true"
 const PASSWORD_URL = "/api/statement-imports/imp_1/password"
 
@@ -58,7 +63,7 @@ describe("A Statement Import waiting for its PDF's password", () => {
 
   it("asks for the password next to the file name", async () => {
     routeFetch({
-      "GET /api/expenses": [jsonResponse(200, [])],
+      "GET /api/expenses": [onePage([])],
       [ACTIVE_IMPORTS]: [jsonResponse(200, [waiting])],
     })
 
@@ -73,7 +78,7 @@ describe("A Statement Import waiting for its PDF's password", () => {
 
   it("sends the password and shows the import being read once it opens", async () => {
     routeFetch({
-      "GET /api/expenses": [jsonResponse(200, [])],
+      "GET /api/expenses": [onePage([])],
       [ACTIVE_IMPORTS]: [jsonResponse(200, [waiting]), jsonResponse(200, [{ ...waiting, status: "PROCESSING" }])],
       [`POST ${PASSWORD_URL}`]: [jsonResponse(202, { id: "imp_1", status: "PROCESSING" })],
     })
@@ -90,7 +95,7 @@ describe("A Statement Import waiting for its PDF's password", () => {
 
   it("keeps asking after a wrong password, saying so", async () => {
     routeFetch({
-      "GET /api/expenses": [jsonResponse(200, [])],
+      "GET /api/expenses": [onePage([])],
       [ACTIVE_IMPORTS]: [jsonResponse(200, [waiting])],
       [`POST ${PASSWORD_URL}`]: [
         jsonResponse(422, { message: "La contraseña no es correcta. Probá otra vez.", statusCode: 422 }),
@@ -110,7 +115,7 @@ describe("A Statement Import waiting for its PDF's password", () => {
 
   it("does not send an empty password", async () => {
     routeFetch({
-      "GET /api/expenses": [jsonResponse(200, [])],
+      "GET /api/expenses": [onePage([])],
       [ACTIVE_IMPORTS]: [jsonResponse(200, [waiting])],
     })
     render(<ExpensesManager viewerId="user_1" />)
@@ -124,7 +129,7 @@ describe("A Statement Import waiting for its PDF's password", () => {
 
   it("says so when the password can't be sent", async () => {
     routeFetch({
-      "GET /api/expenses": [jsonResponse(200, [])],
+      "GET /api/expenses": [onePage([])],
       [ACTIVE_IMPORTS]: [jsonResponse(200, [waiting])],
     })
     render(<ExpensesManager viewerId="user_1" />)

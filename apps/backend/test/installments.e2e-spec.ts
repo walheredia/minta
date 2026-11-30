@@ -86,7 +86,7 @@ describe('Installments (e2e)', () => {
 
   async function expensesOf(agent: Agent): Promise<ExpenseBody[]> {
     const response = await agent.get('/api/expenses').expect(200);
-    return response.body as ExpenseBody[];
+    return response.body.items as ExpenseBody[];
   }
 
   /** The Household's Upcoming Installments, as "merchant n/m month status". */

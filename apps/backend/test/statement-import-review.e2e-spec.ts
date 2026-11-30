@@ -107,7 +107,7 @@ describe('Statement Import review and Merchant Rules (e2e)', () => {
 
   async function expensesOf(agent: Agent, query = ''): Promise<ExpenseBody[]> {
     const response = await agent.get(`/api/expenses${query}`).expect(200);
-    return response.body as ExpenseBody[];
+    return response.body.items as ExpenseBody[];
   }
 
   function groupNamed(groups: ReviewGroupBody[], merchantName: string): ReviewGroupBody {
