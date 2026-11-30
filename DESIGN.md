@@ -94,6 +94,7 @@ Rules:
 - Inner grouping `gap-1.5`–`gap-2` (label ↔ field), field groups `gap-4`–`gap-5`, sections `gap-8`–`gap-10`.
 - Page gutters: `px-4` mobile, `px-6`+ from `sm`. App content max width `max-w-5xl` (dashboards) or `max-w-2xl` (single-column flows).
 - Mobile first. Every screen must work at **390px** wide with no horizontal scroll, and look intentional at **1440px** (no lone narrow column floating in a void).
+- `--history-max-height` (`min(36rem, 70dvh)`): the tallest a scrolling list area grows before it scrolls inside its card (see Lists of records).
 
 ### Shape & depth
 
@@ -148,6 +149,8 @@ Rules:
 - Row actions (editar, eliminar) are icon buttons or a `…` menu, visible on hover/focus on fine pointers (`pointer-fine:`) and always visible on touch, with 40px touch targets.
 - Edit happens inline in the row, with the same fields in the same order as the add form; from `sm` they sit on one line when they fit and wrap onto a second line otherwise. The add form lives beside the list on desktop (sticky right column) and above it on mobile.
 - Destructive actions confirm inline or in a dialog; the confirm button uses `variant="destructive"`.
+- Long lists scroll inside their card, not the page. The card header stays put, and the list area is capped by the `--history-max-height` token (`max-h-(--history-max-height)`, `overscroll-contain`). That area is a focusable `role="region"` named by the card title, so the keyboard can scroll it, and it shows the focus ring inset.
+- Long lists load in pages of 25. The next page loads when the end of the list nears the bottom of that scroll area, but only after the User has scrolled it. Until then, and always as a fallback, "Ver más gastos" loads more. Placeholders appear while a page loads, and "No hay más gastos" closes the list.
 
 ### Side-by-side decision (pairs)
 

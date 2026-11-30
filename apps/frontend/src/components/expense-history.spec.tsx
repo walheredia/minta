@@ -92,13 +92,26 @@ function shownExpenses(): string[] {
     .map((row) => row.querySelector("span.truncate")?.textContent ?? "")
 }
 
+function historyRegion() {
+  return screen.getByRole("region", { name: "Historial" })
+}
+
+function scrollHistory() {
+  act(() => {
+    historyRegion().dispatchEvent(new Event("scroll"))
+  })
+}
+
 // jsdom has no IntersectionObserver: a stub that lets a test bring the
 // end of the list into view.
 class FakeIntersectionObserver {
   static instances: FakeIntersectionObserver[] = []
   private targets: Element[] = []
   disconnected = false
-  constructor(private readonly callback: IntersectionObserverCallback) {
+  constructor(
+    private readonly callback: IntersectionObserverCallback,
+    readonly options: IntersectionObserverInit = {}
+  ) {
     FakeIntersectionObserver.instances.push(this)
   }
   observe(target: Element) {
@@ -111,11 +124,9 @@ class FakeIntersectionObserver {
   takeRecords() {
     return []
   }
-  /** The User scrolls the page and the end of the list comes into view. */
+  /** The User scrolls the history and the end of the list comes into view. */
   static reachEnd() {
-    act(() => {
-      window.dispatchEvent(new Event("scroll"))
-    })
+    scrollHistory()
     FakeIntersectionObserver.endInView()
   }
 
@@ -193,12 +204,37 @@ describe("Expense history (Historial)", () => {
     expect(shownExpenses()).toHaveLength(25)
     expect(screen.getByRole("button", { name: "Ver más gastos" })).toBeInTheDocument()
 
-    act(() => {
-      window.dispatchEvent(new Event("scroll"))
-    })
+    scrollHistory()
 
     expect(await screen.findByText("Gasto 49")).toBeInTheDocument()
     expect(callsTo("/api/expenses?cursor=c1")).toHaveLength(1)
+  })
+
+  it("scrolls inside the history, not the page: the end of the list is watched within it", async () => {
+    routeFetch({
+      [FIRST_PAGE]: [page(range(0, 24), "c1")],
+      [SECOND_PAGE]: [page(range(25, 49), null)],
+    })
+
+    render(<ExpensesManager viewerId="user_1" />)
+    await screen.findByText("Gasto 0")
+
+    const region = historyRegion()
+    expect(region).toHaveAttribute("tabindex", "0")
+    expect(within(region).getAllByRole("listitem")).toHaveLength(25)
+    const watching = FakeIntersectionObserver.instances.filter((o) => !o.disconnected)
+    expect(watching.length).toBeGreaterThan(0)
+    expect(watching.every((o) => o.options.root === region)).toBe(true)
+
+    // Scrolling the page doesn't count as scrolling the history.
+    FakeIntersectionObserver.endInView()
+    act(() => {
+      window.dispatchEvent(new Event("scroll"))
+    })
+    expect(callsTo("/api/expenses?cursor=c1")).toHaveLength(0)
+
+    scrollHistory()
+    expect(await screen.findByText("Gasto 49")).toBeInTheDocument()
   })
 
   it("shows skeletons instead of \"Ver más gastos\" while the next page loads", async () => {
