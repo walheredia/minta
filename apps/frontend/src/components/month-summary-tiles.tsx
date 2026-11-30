@@ -6,8 +6,8 @@ import { expenseCount, type Currency } from "@/lib/expenses"
 import type { ExpenseSummaryState } from "@/lib/use-expense-summary"
 
 const TILES: { currency: Currency; label: string }[] = [
-  { currency: "ARS", label: "Gastado en pesos" },
-  { currency: "USD", label: "Gastado en dólares" },
+  { currency: "ARS", label: "En pesos" },
+  { currency: "USD", label: "En dólares" },
 ]
 
 function monthCount(count: number): string {
@@ -17,12 +17,12 @@ function monthCount(count: number): string {
 /** Matches `StatTile`: overline and badge, the figure, the meta line. */
 function TileSkeleton() {
   return (
-    <Card aria-hidden className="min-w-0 gap-2 px-5 py-4 sm:gap-3 sm:py-5">
+    <Card aria-hidden className="min-w-0 gap-2 px-4 py-4 sm:gap-3 sm:px-5 sm:py-5">
       <div className="flex items-center justify-between gap-2">
-        <Skeleton className="h-3 w-28" />
+        <Skeleton className="h-3 w-20" />
         <Skeleton className="h-5 w-10 rounded-full" />
       </div>
-      <Skeleton className="h-8 w-40 sm:h-9" />
+      <Skeleton className="h-7 w-3/4 sm:h-9 sm:w-40" />
       {/* As tall as the meta line, so the figures don't shift when they land. */}
       <div className="flex h-4 items-center">
         <Skeleton className="h-3 w-24" />
