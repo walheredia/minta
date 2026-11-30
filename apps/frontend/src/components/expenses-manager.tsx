@@ -14,6 +14,7 @@ import { MonthSummaryTiles } from "@/components/month-summary-tiles"
 import { ImportStatementButton } from "@/components/import-statement-button"
 import { PendingReviewNotice } from "@/components/pending-review-notice"
 import { StatementImportCards } from "@/components/statement-import-cards"
+import { Skeleton } from "@/components/ui/skeleton"
 import { apiFetch } from "@/lib/api-client"
 import { useExpenseHistory } from "@/lib/use-expense-history"
 import { useExpenseSummary } from "@/lib/use-expense-summary"
@@ -93,8 +94,6 @@ export function ExpensesManager({ viewerId, importPollIntervalMs }: ExpensesMana
     .map((expense) => expense.id)
     .join(",")
 
-  const monthLabel = new Date().toLocaleDateString("es-AR", { month: "long", year: "numeric" })
-
   return (
     <main className="mx-auto flex w-full max-w-5xl flex-col gap-8 px-4 py-8 sm:px-6 lg:py-10">
       <FileDropZone
@@ -107,9 +106,14 @@ export function ExpensesManager({ viewerId, importPollIntervalMs }: ExpensesMana
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex flex-col gap-1">
             <h1 className="text-2xl font-semibold tracking-tight text-foreground">Gastos</h1>
-            <p suppressHydrationWarning className="text-sm text-muted-foreground first-letter:uppercase">
-              {monthLabel}
-            </p>
+            {/* The month the totals below are for, as the server counts it. */}
+            {summary.monthLabel ? (
+              <p className="text-sm text-muted-foreground first-letter:uppercase">{summary.monthLabel}</p>
+            ) : (
+              <div aria-hidden className="flex h-5 items-center">
+                {summary.state.status === "loading" && <Skeleton className="h-3.5 w-28" />}
+              </div>
+            )}
           </div>
           <ImportStatementButton
             inputRef={statementImports.inputRef}

@@ -121,7 +121,6 @@ export function useExpenseHistory() {
 
   useEffect(() => {
     // Initial load; setState happens after the fetch resolves.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     void reload()
   }, [reload])
 

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { describe, expect, it, vi, beforeEach } from "vitest"
 import { ExpensesManager } from "./expenses-manager"
 import type { Expense } from "@/lib/expenses"
@@ -31,13 +31,16 @@ const emptySummary = {
  * and keeps repeating the last one, so polling and reloads stay answered.
  * The month summary answers with zeros unless a test routes it.
  */
-function routeFetch(routes: Record<string, Response[]>) {
-  const allRoutes: Record<string, Response[]> = { [SUMMARY]: [jsonResponse(200, emptySummary)], ...routes }
+type Route = Response | (() => Promise<Response>)
+
+function routeFetch(routes: Record<string, Route[]>) {
+  const allRoutes: Record<string, Route[]> = { [SUMMARY]: [jsonResponse(200, emptySummary)], ...routes }
   vi.mocked(fetch).mockImplementation(async (input, init) => {
     const key = `${init?.method ?? "GET"} ${String(input)}`
     const queue = allRoutes[key]
     if (!queue) throw new Error(`Unexpected fetch: ${key}`)
-    return queue.length > 1 ? queue.shift()! : queue[0]
+    const answer = queue.length > 1 ? queue.shift()! : queue[0]
+    return typeof answer === "function" ? answer() : answer
   })
 }
 
@@ -260,6 +263,50 @@ describe("ExpensesManager", () => {
 
       await waitFor(() => expect(screen.getByTestId("total-ARS")).toHaveTextContent("0,00"))
       expect(screen.getAllByText("Ningún gasto este mes")).toHaveLength(2)
+    })
+
+    it("keeps the latest totals when an earlier refresh answers last", async () => {
+      const second: Expense = { ...expenses[0], id: "2", category: { id: "cat_cafe", name: "Café", source: "SYSTEM" } }
+      let releaseFirstRefresh!: (response: Response) => void
+      routeFetch({
+        "GET /api/expenses": [onePage([...expenses, second])],
+        [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
+        "DELETE /api/expenses/1": [jsonResponse(204, null)],
+        "DELETE /api/expenses/2": [jsonResponse(204, null)],
+        [SUMMARY]: [
+          jsonResponse(200, summary(["2000", 2], ["0.00", 0], 2)),
+          () => new Promise<Response>((resolve) => (releaseFirstRefresh = resolve)),
+          jsonResponse(200, summary(["0.00", 0], ["0.00", 0], 0)),
+        ],
+      })
+
+      render(<ExpensesManager viewerId="user_1" />)
+      await waitFor(() => expect(screen.getByTestId("total-ARS")).toHaveTextContent("2.000,00"))
+
+      fireEvent.click(screen.getByRole("button", { name: "Eliminar Supermercado" }))
+      fireEvent.click(screen.getByRole("button", { name: "Sí, eliminar" }))
+      await waitFor(() => expect(callsTo("/api/expenses/summary")).toHaveLength(2))
+
+      fireEvent.click(screen.getByRole("button", { name: "Eliminar Café" }))
+      fireEvent.click(screen.getByRole("button", { name: "Sí, eliminar" }))
+      await waitFor(() => expect(screen.getByTestId("total-ARS")).toHaveTextContent(/^\D*0,00$/))
+
+      // The refresh after the first delete answers last, with stale figures.
+      await act(async () => releaseFirstRefresh(jsonResponse(200, summary(["1000", 1], ["0.00", 0], 1))))
+
+      expect(screen.getByTestId("total-ARS")).toHaveTextContent(/^\D*0,00$/)
+    })
+
+    it("names the month the totals are for, as the server says", async () => {
+      routeFetch({
+        "GET /api/expenses": [onePage(expenses)],
+        [ACTIVE_IMPORTS]: [jsonResponse(200, [])],
+        [SUMMARY]: [jsonResponse(200, { ...summary(["1000", 1], ["0.00", 0], 1), month: "2025-12" })],
+      })
+
+      render(<ExpensesManager viewerId="user_1" />)
+
+      expect(await screen.findByText("diciembre de 2025")).toBeInTheDocument()
     })
 
     it("refreshes the totals once a Statement has been imported", async () => {
