@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import type { PrismaExecutor } from '../../households/household-of.js';
 import {
   StatementExtractionError,
@@ -8,14 +9,57 @@ import {
 import type { Extracted, ImportContext } from './import-context.js';
 import { FAILURE_REASONS, ImportFailure } from './import-failure.js';
 
+const logger = new Logger('StatementExtraction');
+
+/**
+ * A log line for why the extractor failed, safe to write: API errors keep
+ * their type, status and message; schema errors keep only the paths and
+ * codes of the offending fields, never their values (they come from the
+ * User's Statement).
+ */
+export function describeExtractionFailure(
+  error: StatementExtractionError,
+): string {
+  const cause = error.cause as
+    | {
+        status?: number;
+        error?: { error?: { type?: string; message?: string } };
+        issues?: { path: PropertyKey[]; code: string }[];
+        name?: string;
+        message?: string;
+      }
+    | undefined;
+  const parts = [error.message];
+  if (cause?.issues) {
+    parts.push(
+      cause.issues
+        .map((issue) => `${issue.path.map(String).join('.')}: ${issue.code}`)
+        .join('; '),
+    );
+  } else if (cause?.status !== undefined) {
+    const apiError = cause.error?.error;
+    parts.push(
+      `${cause.status} ${apiError?.type ?? cause.name ?? ''}: ${apiError?.message ?? cause.message ?? ''}`.trim(),
+    );
+  } else if (cause) {
+    parts.push(cause.name ?? 'Error');
+  }
+  return parts.join(' | ');
+}
+
 /** The categories Claude may pick from: System Categories, then the Household's. */
 export async function categoryCatalog(
   db: PrismaExecutor,
   householdId: string,
 ): Promise<CatalogCategory[]> {
   const [system, household] = await Promise.all([
-    db.systemExpenseCategory.findMany({ orderBy: [{ groupName: 'asc' }, { name: 'asc' }] }),
-    db.householdExpenseCategory.findMany({ where: { householdId }, orderBy: { name: 'asc' } }),
+    db.systemExpenseCategory.findMany({
+      orderBy: [{ groupName: 'asc' }, { name: 'asc' }],
+    }),
+    db.householdExpenseCategory.findMany({
+      where: { householdId },
+      orderBy: { name: 'asc' },
+    }),
   ]);
   return [
     ...system.map((category) => ({
@@ -51,6 +95,9 @@ export async function extractStatement(
     extraction = await extractor.extract({ source, catalog });
   } catch (error) {
     if (error instanceof StatementExtractionError) {
+      logger.error(
+        `Statement Import ${context.importId}: ${describeExtractionFailure(error)}`,
+      );
       throw new ImportFailure(FAILURE_REASONS.unreadable, false);
     }
     throw error;

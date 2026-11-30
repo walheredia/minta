@@ -5,6 +5,7 @@ import type {
 } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import {
   statementExtractionJsonSchema,
+  restoreOmittedNulls,
   statementExtractionSchema,
 } from './statement-extraction.schema.js';
 import type { StatementExtraction } from './statement-extraction.schema.js';
@@ -53,20 +54,27 @@ function catalogLine(category: CatalogCategory): string {
     : `- ${category.source} ${category.id}: ${category.name}`;
 }
 
-function systemPrompt(catalog: CatalogCategory[]): BetaMessageStreamParams['system'] {
-  const systemCategories = catalog.filter((category) => category.source === 'SYSTEM');
-  const householdCategories = catalog.filter((category) => category.source === 'HOUSEHOLD');
+function systemPrompt(
+  catalog: CatalogCategory[],
+): BetaMessageStreamParams['system'] {
+  const systemCategories = catalog.filter(
+    (category) => category.source === 'SYSTEM',
+  );
+  const householdCategories = catalog.filter(
+    (category) => category.source === 'HOUSEHOLD',
+  );
 
   // The instructions and the System Category catalog are identical for every
   // Household, so they form the cached prefix. Household Categories vary per
   // Household and go after the breakpoint.
-  const blocks: Exclude<BetaMessageStreamParams['system'], string | undefined> = [
-    {
-      type: 'text',
-      text: `${INSTRUCTIONS}\n\nCategory catalog:\n${systemCategories.map(catalogLine).join('\n')}`,
-      cache_control: { type: 'ephemeral' },
-    },
-  ];
+  const blocks: Exclude<BetaMessageStreamParams['system'], string | undefined> =
+    [
+      {
+        type: 'text',
+        text: `${INSTRUCTIONS}\n\nCategory catalog:\n${systemCategories.map(catalogLine).join('\n')}`,
+        cache_control: { type: 'ephemeral' },
+      },
+    ];
   if (householdCategories.length > 0) {
     blocks.push({
       type: 'text',
@@ -111,7 +119,9 @@ function statementContent(input: ExtractionInput) {
  * The Messages API request for one extraction. Pure, so it is unit-tested
  * without network calls.
  */
-export function buildExtractionRequest(input: ExtractionInput): BetaMessageStreamParams {
+export function buildExtractionRequest(
+  input: ExtractionInput,
+): BetaMessageStreamParams {
   return {
     model: MODEL,
     max_tokens: MAX_TOKENS,
@@ -157,9 +167,13 @@ export class ClaudeStatementExtractor implements StatementExtractor {
   async extract(input: ExtractionInput): Promise<StatementExtraction> {
     let message;
     try {
-      message = await this.anthropic().beta.messages.stream(buildExtractionRequest(input)).finalMessage();
+      message = await this.anthropic()
+        .beta.messages.stream(buildExtractionRequest(input))
+        .finalMessage();
     } catch (error) {
-      throw new StatementExtractionError('The Claude API request failed.', { cause: error });
+      throw new StatementExtractionError('The Claude API request failed.', {
+        cause: error,
+      });
     }
     this.options.onMessage?.(message);
 
@@ -169,7 +183,9 @@ export class ClaudeStatementExtractor implements StatementExtractor {
       );
     }
     if (message.stop_reason === 'max_tokens') {
-      throw new StatementExtractionError('The extraction was cut off at max_tokens.');
+      throw new StatementExtractionError(
+        'The extraction was cut off at max_tokens.',
+      );
     }
 
     const text = message.content
@@ -178,9 +194,14 @@ export class ClaudeStatementExtractor implements StatementExtractor {
       .join('');
 
     try {
-      return statementExtractionSchema.parse(JSON.parse(text));
+      return statementExtractionSchema.parse(
+        restoreOmittedNulls(JSON.parse(text)),
+      );
     } catch (error) {
-      throw new StatementExtractionError('The extraction did not match the schema.', { cause: error });
+      throw new StatementExtractionError(
+        'The extraction did not match the schema.',
+        { cause: error },
+      );
     }
   }
 }
