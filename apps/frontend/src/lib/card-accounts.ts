@@ -76,7 +76,14 @@ export interface CardAccount {
     cardholder: { id: string; name: string }
   }[]
   /** Newest first. */
-  recentStatements: { id: string; closingDate: string; dueDate: string; payment: StatementPayment | null }[]
+  recentStatements: {
+    id: string
+    closingDate: string
+    dueDate: string
+    /** What the Statement asks for per Currency (printed, else derived); a full payment starts from it. */
+    balanceDue: Record<Currency, string | null>
+    payment: StatementPayment | null
+  }[]
   /** Month by month from the current one, only months with a figure. */
   commitments: AccountMonthCommitment[]
   /** Closing month ("YYYY-MM") of a Statement that should have closed and wasn't imported. */

@@ -128,7 +128,7 @@ function figure(amount: Decimal): CurrencyCommitment {
  * else this period's extracted charges plus the previous balance minus
  * payments (unknown parts count as zero). Null when nothing is known.
  */
-function balanceDue(statement: CommitmentStatement, currency: Currency): Decimal | null {
+export function balanceDue(statement: CommitmentStatement, currency: Currency): Decimal | null {
   const printed = statement.balanceDue[currency];
   if (printed) return printed;
   const charges = statement.extractedCharges[currency];

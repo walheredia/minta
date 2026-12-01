@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import type { PaymentKind, StatementPayment } from "@/lib/card-accounts"
+import { formatAmount, type Currency } from "@/lib/expenses"
 import { cn } from "@/lib/utils"
 
 /** Today in Buenos Aires ("YYYY-MM-DD"), the day the server checks "not in the future" against. */
@@ -19,6 +20,8 @@ interface StatementPaymentFormProps {
   /** Names the form for screen readers ("Pago del resumen con cierre 28/11"). */
   label: string
   payment: StatementPayment | null
+  /** What the Statement asks for per Currency: "Pago total" fills the amounts with it. */
+  balanceDue: Record<Currency, string | null>
   /** Saves it; resolves to error messages, or null when it worked. */
   onSave: (payment: StatementPayment) => Promise<string[] | null>
   /** Removes the recorded payment; resolves to error messages, or null when it worked. */
@@ -35,11 +38,23 @@ const KIND_OPTIONS: { value: PaymentKind; label: string }[] = [
  * Records a Statement Payment (ADR 0009) inline in its Statement's row:
  * pesos, saved dollars or both, whether it was paid in full, and when.
  */
-export function StatementPaymentForm({ label, payment, onSave, onRemove, onCancel }: StatementPaymentFormProps) {
+export function StatementPaymentForm({ label, payment, balanceDue, onSave, onRemove, onCancel }: StatementPaymentFormProps) {
   const id = useId()
-  const [amountArs, setAmountArs] = useState(payment?.amountArs ?? "")
-  const [amountUsd, setAmountUsd] = useState(payment?.amountUsd ?? "")
+  // A new payment starts as "Pago total" of what the Statement asks for; a recorded one keeps its values.
+  const [amountArs, setAmountArs] = useState(payment ? (payment.amountArs ?? "") : (balanceDue.ARS ?? ""))
+  const [amountUsd, setAmountUsd] = useState(payment ? (payment.amountUsd ?? "") : (balanceDue.USD ?? ""))
   const [kind, setKind] = useState<PaymentKind>(payment?.kind ?? "FULL")
+  const asked = [balanceDue.ARS && formatAmount(balanceDue.ARS, "ARS"), balanceDue.USD && formatAmount(balanceDue.USD, "USD")]
+    .filter(Boolean)
+    .join(" y ")
+
+  function chooseKind(next: PaymentKind) {
+    setKind(next)
+    if (next === "FULL" && (balanceDue.ARS || balanceDue.USD)) {
+      setAmountArs(balanceDue.ARS ?? "")
+      setAmountUsd(balanceDue.USD ?? "")
+    }
+  }
   const [paidOn, setPaidOn] = useState(payment?.paidOn ?? argentinaToday)
   const [errors, setErrors] = useState<string[]>([])
   const [busy, setBusy] = useState<"saving" | "removing" | null>(null)
@@ -113,6 +128,8 @@ export function StatementPaymentForm({ label, payment, onSave, onRemove, onCance
         </div>
       </div>
 
+      {asked && <p className="-mt-2 text-xs text-muted-foreground tabular-nums">{`El resumen pide ${asked}.`}</p>}
+
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <fieldset className="flex flex-col gap-1.5">
           <legend className="mb-1.5 text-sm font-medium">¿Pagaste todo?</legend>
@@ -130,7 +147,7 @@ export function StatementPaymentForm({ label, payment, onSave, onRemove, onCance
                   name={`${id}-kind`}
                   value={option.value}
                   checked={kind === option.value}
-                  onChange={() => setKind(option.value)}
+                  onChange={() => chooseKind(option.value)}
                   className="sr-only"
                 />
                 {option.label}

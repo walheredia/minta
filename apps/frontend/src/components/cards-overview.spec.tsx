@@ -68,7 +68,15 @@ const bbva: CardAccount = {
       cardholder: { id: "holder_2", name: "Ana Diaz" },
     },
   ],
-  recentStatements: [{ id: "imp_1", closingDate: "2026-10-29", dueDate: "2026-11-11", payment: null }],
+  recentStatements: [
+    {
+      id: "imp_1",
+      closingDate: "2026-10-29",
+      dueDate: "2026-11-11",
+      balanceDue: { ARS: "19000.00", USD: "12.00" },
+      payment: null,
+    },
+  ],
   commitments: [
     {
       month: "2026-12",
@@ -106,7 +114,15 @@ const galicia: CardAccount = {
   issuer: "Galicia",
   accountSuffix: "4821",
   cards: [bbva.cards[0]],
-  recentStatements: [{ id: "imp_2", closingDate: "2026-11-28", dueDate: "2026-12-10", payment: null }],
+  recentStatements: [
+    {
+      id: "imp_2",
+      closingDate: "2026-11-28",
+      dueDate: "2026-12-10",
+      balanceDue: { ARS: "96800.50", USD: null },
+      payment: null,
+    },
+  ],
   commitments: [
     {
       month: "2026-12",
@@ -280,12 +296,14 @@ describe("CardsOverview", () => {
           id: "imp_2",
           closingDate: "2026-11-28",
           dueDate: "2026-12-10",
+          balanceDue: { ARS: "96800.50", USD: "1.99" },
           payment: { amountArs: "50000.00", amountUsd: "1.99", kind: "PARTIAL", paidOn: "2026-12-05" },
         },
         {
           id: "imp_3",
           closingDate: "2026-10-28",
           dueDate: "2026-11-10",
+          balanceDue: { ARS: "80000.00", USD: null },
           payment: { amountArs: "80000.00", amountUsd: null, kind: "FULL", paidOn: "2026-11-10" },
         },
       ],
@@ -358,12 +376,36 @@ describe("CardsOverview", () => {
     expect(spaced(december.getAttribute("aria-label"))).toBe("diciembre: $ 99.000,00 pagado, $ 19.000,00 mínimo")
   })
 
+  it("starts a full payment from what the Statement asks for, and fills it again when going back to Pago total", async () => {
+    routeFetch({ "GET /api/card-accounts": [jsonResponse(200, overview)] })
+    render(<CardsOverview />)
+
+    const account = await screen.findByRole("article", { name: "Visa BBVA" })
+    fireEvent.click(within(account).getByRole("button", { name: /Registrar pago/ }))
+    const pesos = within(account).getByLabelText("Pagaste en pesos")
+    const dollars = within(account).getByLabelText("Pagaste en dólares")
+    expect(within(account).getByLabelText("Pago total")).toBeChecked()
+    expect(pesos).toHaveValue(19000)
+    expect(dollars).toHaveValue(12)
+    expect(spaced(within(account).getByRole("form").textContent)).toContain("El resumen pide $ 19.000,00 y US$ 12,00.")
+
+    fireEvent.click(within(account).getByLabelText("Pago parcial"))
+    fireEvent.change(pesos, { target: { value: "5000" } })
+    fireEvent.change(dollars, { target: { value: "" } })
+    expect(pesos).toHaveValue(5000)
+
+    fireEvent.click(within(account).getByLabelText("Pago total"))
+    expect(pesos).toHaveValue(19000)
+    expect(dollars).toHaveValue(12)
+  })
+
   it("asks for an amount before saving a payment", async () => {
     routeFetch({ "GET /api/card-accounts": [jsonResponse(200, overview)] })
     render(<CardsOverview />)
 
     const account = await screen.findByRole("article", { name: "Visa Galicia" })
     fireEvent.click(within(account).getByRole("button", { name: /Registrar pago/ }))
+    fireEvent.change(within(account).getByLabelText("Pagaste en pesos"), { target: { value: "" } })
     fireEvent.click(within(account).getByRole("button", { name: "Guardar pago" }))
 
     expect(within(account).getByRole("alert")).toHaveTextContent(

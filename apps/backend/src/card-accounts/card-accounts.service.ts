@@ -10,6 +10,7 @@ import {
 } from '../statement-imports/upcoming-installment-response.js';
 import {
   accountCommitments,
+  balanceDue,
   householdCommitment,
   missingStatementMonth,
   startOfMonth,
@@ -70,6 +71,14 @@ function toCommitmentStatement(row: CommitmentRow): CommitmentStatement {
     extractedCharges: { ARS: row.extractedChargesArs, USD: row.extractedChargesUsd },
     payment: row.payment ? { amounts: { ARS: row.payment.amountArs, USD: row.payment.amountUsd } } : null,
   };
+}
+
+function balanceDueOf(statement: CommitmentStatement) {
+  const amountIn = (currency: 'ARS' | 'USD') => {
+    const amount = balanceDue(statement, currency);
+    return amount?.greaterThan(0) ? amount.toFixed(2) : null;
+  };
+  return { ARS: amountIn('ARS'), USD: amountIn('USD') };
 }
 
 const userSelect = { select: { id: true, name: true, email: true } } as const;
@@ -174,6 +183,8 @@ export class CardAccountsService {
           id: statement.id,
           closingDate: isoDate(statement.closingDate),
           dueDate: isoDate(statement.dueDate),
+          /** What it asks for per Currency (printed, else derived); a full payment starts from it. */
+          balanceDue: balanceDueOf(toCommitmentStatement(statement)),
           payment: statement.payment ? toPaymentResponse(statement.payment) : null,
         })),
         commitments,

@@ -176,6 +176,7 @@ function StatementRow({
         <StatementPaymentForm
           label={`Pago del resumen con cierre ${shortDate(statement.closingDate)}`}
           payment={payment}
+          balanceDue={statement.balanceDue}
           onSave={async (next) => {
             const failure = await onSavePayment(next)
             if (!failure) setEditing(false)

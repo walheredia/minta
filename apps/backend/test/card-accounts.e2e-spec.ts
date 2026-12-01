@@ -57,7 +57,13 @@ interface CardAccountBody {
     additional: boolean;
     cardholder: { id: string; name: string };
   }[];
-  recentStatements: { id: string; closingDate: string; dueDate: string; payment: PaymentBody | null }[];
+  recentStatements: {
+    id: string;
+    closingDate: string;
+    dueDate: string;
+    balanceDue: { ARS: string | null; USD: string | null };
+    payment: PaymentBody | null;
+  }[];
   commitments: AccountMonthCommitment[];
   missingStatementMonth: string | null;
   upcomingInstallments: UpcomingBody[];
@@ -333,7 +339,14 @@ describe('Card Accounts (e2e)', () => {
         },
       ]);
       expect(account.recentStatements).toEqual([
-        { id: imported.id, closingDate: '2026-10-29', dueDate: '2026-11-11', payment: null },
+        {
+          id: imported.id,
+          closingDate: '2026-10-29',
+          dueDate: '2026-11-11',
+          // Printed nowhere: derived from what October charged.
+          balanceDue: { ARS: '19000.00', USD: '12.00' },
+          payment: null,
+        },
       ]);
       expect(body.cardholders).toEqual([{ id: account.cards[0].cardholder.id, name: 'Lucia Diaz', user: null }]);
     });
@@ -367,6 +380,8 @@ describe('Card Accounts (e2e)', () => {
       const body = await cardAccountsOf(agent);
       const [account] = body.cardAccounts;
       expect(account.recentStatements[0].payment).toEqual(saved.body);
+      // What it asked for stays known, to prefill a full payment.
+      expect(account.recentStatements[0].balanceDue).toEqual({ ARS: '96800.50', USD: '1.99' });
       expect(account.commitments).toEqual([
         {
           month: '2026-12',
