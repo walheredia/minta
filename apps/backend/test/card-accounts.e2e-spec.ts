@@ -19,12 +19,29 @@ interface CurrencyCommitment {
   fromInstallments: string | null;
 }
 
+interface AccountMonthCommitment {
+  month: string;
+  kind: 'paid' | 'due' | 'floor';
+  statementId: string | null;
+  ARS: CurrencyCommitment | null;
+  USD: CurrencyCommitment | null;
+}
+
+type Subtotals = { paid: string | null; due: string | null; floor: string | null } | null;
+
 interface UpcomingBody {
   id: string;
   merchantName: string;
   number: number;
   count: number;
   status: string;
+}
+
+interface PaymentBody {
+  amountArs: string | null;
+  amountUsd: string | null;
+  kind: 'FULL' | 'PARTIAL';
+  paidOn: string;
 }
 
 interface CardAccountBody {
@@ -40,19 +57,21 @@ interface CardAccountBody {
     additional: boolean;
     cardholder: { id: string; name: string };
   }[];
-  recentStatements: { id: string; closingDate: string; dueDate: string }[];
-  nextStatement: { month: string; ARS: CurrencyCommitment | null; USD: CurrencyCommitment | null } | null;
+  recentStatements: { id: string; closingDate: string; dueDate: string; payment: PaymentBody | null }[];
+  commitments: AccountMonthCommitment[];
+  missingStatementMonth: string | null;
   upcomingInstallments: UpcomingBody[];
 }
 
 interface CardAccountsBody {
-  commitment: { ARS: string | null; USD: string | null };
+  commitment: { currentMonth: string; months: { month: string; ARS: Subtotals; USD: Subtotals }[] };
   cardAccounts: CardAccountBody[];
   cardholders: { id: string; name: string; user: { id: string; name: string } | null }[];
   members: { id: string; name: string }[];
 }
 
 const OCTOBER = 'bbva-installments-2026-10';
+const GALICIA = 'visa-galicia-2026-11';
 const NOVEMBER = 'bbva-installments-2026-11';
 
 describe('Card Accounts (e2e)', () => {
@@ -80,6 +99,7 @@ describe('Card Accounts (e2e)', () => {
   });
 
   afterEach(async () => {
+    vi.useRealTimers();
     await deleteTestUsers(prisma, fragment);
     await app.close();
   });
@@ -118,6 +138,166 @@ describe('Card Accounts (e2e)', () => {
     return response.body as CardAccountsBody;
   }
 
+  /** Freezes "today" (only `Date`; timers stay real so imports still poll). */
+  function today(isoDate: string) {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(`${isoDate}T12:00:00-03:00`));
+  }
+
+  describe('GET /api/card-accounts: Commitment', () => {
+    it('counts an imported Statement with its balance due in the month it is due, from today on', async () => {
+      today('2026-12-01');
+      const agent = await registerAndLogin();
+      const imported = await importStatement(agent, GALICIA);
+
+      const body = await cardAccountsOf(agent);
+
+      // Galicia closes 2026-11-28 and is due 2026-12-10: $ 96.800,50 and US$ 1,99.
+      expect(body.commitment.currentMonth).toBe('2026-12');
+      expect(body.commitment.months).toEqual([
+        { month: '2026-12', ARS: { paid: null, due: '96800.50', floor: null }, USD: { paid: null, due: '1.99', floor: null } },
+        { month: '2027-01', ARS: null, USD: null },
+        { month: '2027-02', ARS: null, USD: null },
+      ]);
+      expect(body.cardAccounts[0].commitments).toEqual([
+        {
+          month: '2026-12',
+          kind: 'due',
+          statementId: imported.id,
+          ARS: { amount: '96800.50', declared: null, fromInstallments: null },
+          USD: { amount: '1.99', declared: null, fromInstallments: null },
+        },
+      ]);
+    });
+
+    it("counts Statements not imported yet with their floor, a month after they close, until the last known installment", async () => {
+      today('2026-12-01');
+      const agent = await registerAndLogin();
+      await importStatement(agent, OCTOBER);
+
+      const body = await cardAccountsOf(agent);
+
+      // October (closes 10-29, due 11-11) is due before December: it doesn't count.
+      // Its "cuotas a vencer": Nov ARS 19000 / USD 12, Dec ARS 10000 / USD 12, then Jan grouped with later months.
+      // Sport 78 (6 installments from October) still has 4/6, 5/6 and 6/6 for Jan, Feb and Mar closings.
+      expect(body.cardAccounts[0].commitments).toEqual([
+        {
+          month: '2026-12',
+          kind: 'floor',
+          statementId: null,
+          ARS: { amount: '19000.00', declared: '19000.00', fromInstallments: '19000.00' },
+          USD: { amount: '12.00', declared: '12.00', fromInstallments: '12.00' },
+        },
+        {
+          month: '2027-01',
+          kind: 'floor',
+          statementId: null,
+          ARS: { amount: '10000.00', declared: '10000.00', fromInstallments: '10000.00' },
+          USD: { amount: '12.00', declared: '12.00', fromInstallments: '12.00' },
+        },
+        {
+          month: '2027-02',
+          kind: 'floor',
+          statementId: null,
+          ARS: { amount: '10000.00', declared: null, fromInstallments: '10000.00' },
+          USD: null,
+        },
+        {
+          month: '2027-03',
+          kind: 'floor',
+          statementId: null,
+          ARS: { amount: '10000.00', declared: null, fromInstallments: '10000.00' },
+          USD: null,
+        },
+        {
+          month: '2027-04',
+          kind: 'floor',
+          statementId: null,
+          ARS: { amount: '10000.00', declared: null, fromInstallments: '10000.00' },
+          USD: null,
+        },
+      ]);
+      expect(body.commitment.months.map((month) => [month.month, month.ARS?.floor ?? null, month.USD?.floor ?? null])).toEqual([
+        ['2026-12', '19000.00', '12.00'],
+        ['2027-01', '10000.00', '12.00'],
+        ['2027-02', '10000.00', null],
+        ['2027-03', '10000.00', null],
+        ['2027-04', '10000.00', null],
+      ]);
+    });
+
+    it('derives the balance due from the extracted charges when the Statement prints none', async () => {
+      today('2026-12-01');
+      const agent = await registerAndLogin();
+      await importStatement(agent, OCTOBER);
+      const november = await importStatement(agent, NOVEMBER);
+
+      const body = await cardAccountsOf(agent);
+
+      // November (due 12-10) charged Sport 78 2/6, Zapatería 4/4, Mercado Libre 5/12 and Skillshare 2/3.
+      // December's closing carries Sport 78 3/6, Mercado Libre 6/12 and Skillshare 3/3.
+      expect(body.cardAccounts[0].commitments.slice(0, 2)).toEqual([
+        {
+          month: '2026-12',
+          kind: 'due',
+          statementId: november.id,
+          ARS: { amount: '23000.00', declared: null, fromInstallments: null },
+          USD: { amount: '12.00', declared: null, fromInstallments: null },
+        },
+        {
+          month: '2027-01',
+          kind: 'floor',
+          statementId: null,
+          ARS: { amount: '18000.00', declared: null, fromInstallments: '18000.00' },
+          USD: { amount: '12.00', declared: null, fromInstallments: '12.00' },
+        },
+      ]);
+      expect(body.commitment.months[0]).toEqual({
+        month: '2026-12',
+        ARS: { paid: null, due: '23000.00', floor: null },
+        USD: { paid: null, due: '12.00', floor: null },
+      });
+    });
+
+    it('keeps a future Statement in its closing month when the Card Account closes and is due in the same month', async () => {
+      today('2026-12-01');
+      const agent = await registerAndLogin();
+      const october = await importStatement(agent, OCTOBER);
+      await prisma.statementImport.update({
+        where: { id: october.id },
+        data: { closingDate: new Date('2026-10-05'), dueDate: new Date('2026-10-15') },
+      });
+
+      const body = await cardAccountsOf(agent);
+
+      // The November closing was due in November; December's closing is due in December.
+      expect(body.cardAccounts[0].commitments[0]).toMatchObject({
+        month: '2026-12',
+        kind: 'floor',
+        ARS: { amount: '10000.00' },
+        USD: { amount: '12.00' },
+      });
+    });
+
+    it('flags a Card Account whose next Statement should have closed and was not imported', async () => {
+      today('2026-12-01');
+      const agent = await registerAndLogin();
+      await importStatement(agent, OCTOBER);
+      expect((await cardAccountsOf(agent)).cardAccounts[0].missingStatementMonth).toBe('2026-11');
+
+      await importStatement(agent, NOVEMBER);
+      expect((await cardAccountsOf(agent)).cardAccounts[0].missingStatementMonth).toBeNull();
+    });
+
+    it('does not flag a Statement that has not closed yet', async () => {
+      today('2026-11-20');
+      const agent = await registerAndLogin();
+      await importStatement(agent, OCTOBER);
+
+      expect((await cardAccountsOf(agent)).cardAccounts[0].missingStatementMonth).toBeNull();
+    });
+  });
+
   describe('GET /api/card-accounts', () => {
     it('is empty for a Household that never imported a Statement', async () => {
       const agent = await registerAndLogin();
@@ -126,7 +306,10 @@ describe('Card Accounts (e2e)', () => {
 
       expect(body.cardAccounts).toEqual([]);
       expect(body.cardholders).toEqual([]);
-      expect(body.commitment).toEqual({ ARS: null, USD: null });
+      expect(body.commitment).toEqual({
+        currentMonth: expect.any(String),
+        months: [expect.anything(), expect.anything(), expect.anything()],
+      });
       expect(body.members).toEqual([{ id: expect.any(String), name: `${fragment}-lucia` }]);
     });
 
@@ -150,52 +333,160 @@ describe('Card Accounts (e2e)', () => {
         },
       ]);
       expect(account.recentStatements).toEqual([
-        { id: imported.id, closingDate: '2026-10-29', dueDate: '2026-11-11' },
+        { id: imported.id, closingDate: '2026-10-29', dueDate: '2026-11-11', payment: null },
       ]);
       expect(body.cardholders).toEqual([{ id: account.cards[0].cardholder.id, name: 'Lucia Diaz', user: null }]);
     });
 
-    it("commits the latest Statement's declared figure for the next month, per Currency", async () => {
-      const agent = await registerAndLogin();
-      await importStatement(agent, OCTOBER);
-
-      const body = await cardAccountsOf(agent);
-
-      // October declares Nov: ARS 19000, USD 12; its pending installments for Nov add up the same.
-      expect(body.cardAccounts[0].nextStatement).toEqual({
-        month: '2026-11',
-        ARS: { amount: '19000', declared: '19000', fromInstallments: '19000' },
-        USD: { amount: '12', declared: '12', fromInstallments: '12' },
-      });
-      expect(body.commitment).toEqual({ ARS: '19000', USD: '12' });
-      expect(body.cardAccounts[0].upcomingInstallments.map((u) => `${u.merchantName} ${u.number}/${u.count}`)).toEqual(
-        expect.arrayContaining(['Sport 78 2/6', 'Zapatería Luis 4/4', 'Skillshare 2/3', 'Heladería Cadore 3/3']),
-      );
-    });
-
-    it('falls back to the pending Upcoming Installments when the Statement declares nothing', async () => {
+    it('lists Cuotas pendientes, and flags the ones a later Statement left out', async () => {
       const agent = await registerAndLogin();
       await importStatement(agent, OCTOBER);
       await importStatement(agent, NOVEMBER);
 
-      const body = await cardAccountsOf(agent);
-      const [account] = body.cardAccounts;
+      const [account] = (await cardAccountsOf(agent)).cardAccounts;
 
-      // December: Sport 78 3/6, Mercado Libre 6/12, Skillshare 3/3.
-      expect(account.nextStatement).toEqual({
-        month: '2026-12',
-        ARS: { amount: '18000', declared: null, fromInstallments: '18000' },
-        USD: { amount: '12', declared: null, fromInstallments: '12' },
-      });
-      expect(body.commitment).toEqual({ ARS: '18000', USD: '12' });
       expect(account.recentStatements.map((statement) => statement.closingDate)).toEqual(['2026-11-28', '2026-10-29']);
       // Heladería 3/3 didn't show up in November: it is listed as MISSING.
       expect(account.upcomingInstallments.find((u) => u.merchantName === 'Heladería Cadore')?.status).toBe('MISSING');
     });
   });
 
+  describe('PUT/DELETE /api/statement-imports/:id/payment', () => {
+    it('records a Statement Payment: the Statement counts what was paid, in the Currency it was paid in', async () => {
+      today('2026-12-05');
+      const agent = await registerAndLogin();
+      const galicia = await importStatement(agent, GALICIA);
+
+      // The US$ 1,99 balance was paid in pesos along with the rest.
+      const saved = await agent
+        .put(`/api/statement-imports/${galicia.id}/payment`)
+        .send({ amountArs: '99000', amountUsd: null, kind: 'FULL', paidOn: '2026-12-05' })
+        .expect(200);
+      expect(saved.body).toEqual({ amountArs: '99000.00', amountUsd: null, kind: 'FULL', paidOn: '2026-12-05' });
+
+      const body = await cardAccountsOf(agent);
+      const [account] = body.cardAccounts;
+      expect(account.recentStatements[0].payment).toEqual(saved.body);
+      expect(account.commitments).toEqual([
+        {
+          month: '2026-12',
+          kind: 'paid',
+          statementId: galicia.id,
+          ARS: { amount: '99000.00', declared: null, fromInstallments: null },
+          USD: null,
+        },
+      ]);
+      expect(body.commitment.months[0]).toEqual({
+        month: '2026-12',
+        ARS: { paid: '99000.00', due: null, floor: null },
+        USD: null,
+      });
+    });
+
+    it('replaces the payment, and removing it brings the balance due back', async () => {
+      today('2026-12-05');
+      const agent = await registerAndLogin();
+      const galicia = await importStatement(agent, GALICIA);
+      await agent
+        .put(`/api/statement-imports/${galicia.id}/payment`)
+        .send({ amountArs: '99000', kind: 'FULL', paidOn: '2026-12-05' })
+        .expect(200);
+
+      // Pesos and saved dollars, and part of it left for later: the rest isn't projected.
+      await agent
+        .put(`/api/statement-imports/${galicia.id}/payment`)
+        .send({ amountArs: '50000.50', amountUsd: '1.99', kind: 'PARTIAL', paidOn: '2026-12-04' })
+        .expect(200);
+      let body = await cardAccountsOf(agent);
+      expect(body.cardAccounts[0].recentStatements[0].payment).toEqual({
+        amountArs: '50000.50',
+        amountUsd: '1.99',
+        kind: 'PARTIAL',
+        paidOn: '2026-12-04',
+      });
+      expect(body.commitment.months.map((month) => [month.ARS, month.USD])).toEqual([
+        [
+          { paid: '50000.50', due: null, floor: null },
+          { paid: '1.99', due: null, floor: null },
+        ],
+        [null, null],
+        [null, null],
+      ]);
+
+      await agent.delete(`/api/statement-imports/${galicia.id}/payment`).expect(204);
+      body = await cardAccountsOf(agent);
+      expect(body.cardAccounts[0].recentStatements[0].payment).toBeNull();
+      expect(body.commitment.months[0].ARS).toEqual({ paid: null, due: '96800.50', floor: null });
+    });
+
+    it.each([
+      ['no amount', { amountArs: null, amountUsd: null, kind: 'FULL', paidOn: '2026-12-05' }],
+      ['a zero amount', { amountArs: '0', kind: 'FULL', paidOn: '2026-12-05' }],
+      ['a negative amount', { amountArs: '-10', kind: 'FULL', paidOn: '2026-12-05' }],
+      ['more than two decimals', { amountArs: '10.001', kind: 'FULL', paidOn: '2026-12-05' }],
+      ['an unknown kind', { amountArs: '10', kind: 'SOME', paidOn: '2026-12-05' }],
+      ['a date in the future', { amountArs: '10', kind: 'FULL', paidOn: '2026-12-06' }],
+    ])('rejects a payment with %s', async (_, payment) => {
+      today('2026-12-05');
+      const agent = await registerAndLogin();
+      const galicia = await importStatement(agent, GALICIA);
+
+      await agent.put(`/api/statement-imports/${galicia.id}/payment`).send(payment).expect(400);
+    });
+
+    it("is a 404 for another Household's Statement", async () => {
+      const agent = await registerAndLogin();
+      const galicia = await importStatement(agent, GALICIA);
+      const outsider = await registerAndLogin(`${fragment}-outsider@example.com`);
+
+      await outsider
+        .put(`/api/statement-imports/${galicia.id}/payment`)
+        .send({ amountArs: '10', kind: 'FULL', paidOn: '2026-11-30' })
+        .expect(404);
+      await outsider.delete(`/api/statement-imports/${galicia.id}/payment`).expect(404);
+    });
+
+    it("lets another member of the Household record it, and never changes the Gastos totals", async () => {
+      today('2026-12-05');
+      const agent = await registerAndLogin();
+      const galicia = await importStatement(agent, GALICIA);
+      const memberEmail = `${fragment}-ana@example.com`;
+      const member = await registerAndLogin(memberEmail);
+      await joinHousehold(memberEmail, email);
+      const before = (await agent.get('/api/expenses/summary?month=2026-11').expect(200)).body;
+
+      await member
+        .put(`/api/statement-imports/${galicia.id}/payment`)
+        .send({ amountArs: '99000', kind: 'FULL', paidOn: '2026-12-05' })
+        .expect(200);
+
+      expect((await agent.get('/api/expenses/summary?month=2026-11').expect(200)).body).toEqual(before);
+      expect((await cardAccountsOf(agent)).cardAccounts[0].recentStatements[0].payment?.kind).toBe('FULL');
+    });
+
+    it('goes away when the import is undone', async () => {
+      today('2026-12-05');
+      const agent = await registerAndLogin();
+      const galicia = await importStatement(agent, GALICIA);
+      await agent
+        .put(`/api/statement-imports/${galicia.id}/payment`)
+        .send({ amountArs: '99000', kind: 'FULL', paidOn: '2026-12-05' })
+        .expect(200);
+      expect((await agent.get(`/api/statement-imports/${galicia.id}`).expect(200)).body.hasPayment).toBe(true);
+
+      await agent.delete(`/api/statement-imports/${galicia.id}`).expect(204);
+
+      expect((await agent.get(`/api/statement-imports/${galicia.id}`).expect(200)).body.hasPayment).toBe(false);
+      await agent
+        .put(`/api/statement-imports/${galicia.id}/payment`)
+        .send({ amountArs: '99000', kind: 'FULL', paidOn: '2026-12-05' })
+        .expect(404);
+    });
+  });
+
   describe('POST /api/upcoming-installments/:id/dismiss', () => {
     it('dismisses it: it leaves the list and the computed commitment, while the declared figure stays', async () => {
+      today('2026-12-01');
       const agent = await registerAndLogin();
       await importStatement(agent, OCTOBER);
       const before = await cardAccountsOf(agent);
@@ -206,10 +497,11 @@ describe('Card Accounts (e2e)', () => {
 
       const after = await cardAccountsOf(agent);
       expect(after.cardAccounts[0].upcomingInstallments.map((u) => u.id)).not.toContain(zapateria.id);
-      expect(after.cardAccounts[0].nextStatement?.ARS).toEqual({
-        amount: '19000',
-        declared: '19000',
-        fromInstallments: '14000',
+      // October's next Statement (closing in November) is due in December.
+      expect(after.cardAccounts[0].commitments.find((c) => c.month === '2026-12')?.ARS).toEqual({
+        amount: '19000.00',
+        declared: '19000.00',
+        fromInstallments: '14000.00',
       });
     });
 

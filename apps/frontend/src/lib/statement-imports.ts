@@ -39,6 +39,8 @@ export interface StatementImport {
     currencies: { currency: Currency; declared: string; extracted: string; difference: string }[]
   } | null
   undoneAt: string | null
+  /** A Statement Payment is recorded on it: undoing the import removes it too. */
+  hasPayment: boolean
   created: {
     cardAccounts: { id: string; issuer: string; displayName: string }[]
     cards: { id: string; label: string; lastFour: string | null; cardholderName: string; additional: boolean }[]

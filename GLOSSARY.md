@@ -75,5 +75,13 @@ A **Household**'s remembered association between a **Merchant** and an **Expense
 _Avoid_: Mapping, memory
 
 **Upcoming Installment**:
-A future installment of a purchase seen on a **Statement** (e.g. 2/3 and 3/3 once 1/3 is billed), expected on a later Statement of the same **Card Account**. Not an **Expense**: it never counts in totals, and it becomes an Expense when the Statement that bills it is imported. If that Statement arrives without it, it is flagged as missing for the **User** to dismiss. A Card Account's commitment for its next Statement is the per-month figure the latest Statement declares ("cuotas a vencer"), or the sum of its Upcoming Installments due then when the Statement declares none. Shown to end users as "Cuota pendiente".
+A future installment of a purchase seen on a **Statement** (e.g. 2/3 and 3/3 once 1/3 is billed), expected on a later Statement of the same **Card Account**. Not an **Expense**: it never counts in totals, and it becomes an Expense when the Statement that bills it is imported. If that Statement arrives without it, it is flagged as missing for the **User** to dismiss. Upcoming Installments feed the **Commitment** of months whose Statement has not been imported yet. Shown to end users as "Cuota pendiente".
 _Avoid_: Future expense, scheduled expense
+
+**Commitment**:
+What a **Household** owes its **Card Account**s in one calendar month, per **Currency**, never added across currencies. Each **Statement** counts in the month of its due date; a future Statement's due date is estimated from the latest Statement's closing-to-due gap. Per Card Account and month, the figure is, in order of precedence: **paid** (the **Statement Payment**'s amounts, in the Currency each was paid in), **due** (the imported Statement's printed balance due, or the one computed from its extracted figures), or **floor** (for a Statement not imported yet: the "cuotas a vencer" figure the latest Statement declares for that month, else the sum of its **Upcoming Installment**s; a figure grouping several months is never used for one month). A floor is a minimum: new purchases add to it. Shown to end users as "Compromiso" ("pagado", "a pagar", "mínimo").
+_Avoid_: Forecast, budget, next-statement total
+
+**Statement Payment**:
+What the **Household** paid on one **Statement**: an ARS amount, a USD amount or both (pesos and saved dollars can pay the same Statement), the payment date, and whether the **User** declares it a full or partial payment. At most one per Statement; any member can record, edit or remove it. Not an **Expense**: it never counts in Expense totals. The unpaid rest of a partial payment is not projected; it reaches the next Statement's balance due. Shown to end users as "Pago del resumen" ("Pagado", "Pago parcial", "Sin pagar").
+_Avoid_: Expense, transfer, settlement

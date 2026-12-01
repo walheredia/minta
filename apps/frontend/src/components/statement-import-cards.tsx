@@ -190,6 +190,7 @@ function ImportCard({ statementImport, onDismiss, onRetry, onUndo, onSubmitPassw
             <UndoImportDialog
               className="mt-1"
               expenseCount={statementImport.summary?.expenseCount ?? 0}
+              hasPayment={statementImport.hasPayment}
               onUndo={() => onUndo(id)}
             />
           )}

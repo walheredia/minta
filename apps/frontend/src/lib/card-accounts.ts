@@ -3,14 +3,61 @@ import type { UpcomingInstallment } from "@/lib/statement-imports"
 
 export const CURRENCIES: Currency[] = ["ARS", "USD"]
 
-/** What a Card Account's next Statement already carries in one Currency. */
+/**
+ * What a Commitment figure is: paid on a Statement ("pagado"), the balance
+ * an imported Statement asks for ("a pagar"), or the installments already
+ * known for a Statement not imported yet ("mínimo"; new purchases add to it).
+ */
+export type CommitmentKind = "paid" | "due" | "floor"
+
+export const COMMITMENT_KINDS: CommitmentKind[] = ["paid", "due", "floor"]
+
+export const KIND_LABELS: Record<CommitmentKind, string> = { paid: "Pagado", due: "A pagar", floor: "Mínimo" }
+
+/** One Currency of a Card Account's Commitment in one month. */
 export interface CurrencyCommitment {
-  /** The declared figure when there is one, else the sum of Cuotas pendientes. */
   amount: string
-  /** The latest Statement's "cuotas a vencer" figure for that month. */
+  /** Floor only: the latest Statement's "cuotas a vencer" figure for that month. */
   declared: string | null
-  /** The sum of the PENDING Cuotas pendientes expected that month. */
+  /** Floor only: the sum of the PENDING Cuotas pendientes expected that month. */
   fromInstallments: string | null
+}
+
+/** A Card Account's Commitment in one month ("YYYY-MM", the month it is due). */
+export interface AccountMonthCommitment {
+  month: string
+  kind: CommitmentKind
+  /** The imported Statement it refers to; null for a floor. */
+  statementId: string | null
+  ARS: CurrencyCommitment | null
+  USD: CurrencyCommitment | null
+}
+
+/** One Currency of the Household's Commitment in one month, per kind. */
+export type CurrencySubtotals = Record<CommitmentKind, string | null>
+
+export interface HouseholdCommitment {
+  /** "YYYY-MM" */
+  currentMonth: string
+  /** From the current month through the last one with a figure (at least three). */
+  months: { month: string; ARS: CurrencySubtotals | null; USD: CurrencySubtotals | null }[]
+}
+
+export type PaymentKind = "FULL" | "PARTIAL"
+
+/** What the Household paid on one Statement (ADR 0009); never an Expense. */
+export interface StatementPayment {
+  amountArs: string | null
+  amountUsd: string | null
+  kind: PaymentKind
+  /** "YYYY-MM-DD" */
+  paidOn: string
+}
+
+/** "Pagado", "Pago parcial" or "Sin pagar". */
+export function paymentStatus(payment: StatementPayment | null): string {
+  if (!payment) return "Sin pagar"
+  return payment.kind === "FULL" ? "Pagado" : "Pago parcial"
 }
 
 export interface CardAccount {
@@ -29,13 +76,11 @@ export interface CardAccount {
     cardholder: { id: string; name: string }
   }[]
   /** Newest first. */
-  recentStatements: { id: string; closingDate: string; dueDate: string }[]
-  nextStatement: {
-    /** "YYYY-MM" */
-    month: string
-    ARS: CurrencyCommitment | null
-    USD: CurrencyCommitment | null
-  } | null
+  recentStatements: { id: string; closingDate: string; dueDate: string; payment: StatementPayment | null }[]
+  /** Month by month from the current one, only months with a figure. */
+  commitments: AccountMonthCommitment[]
+  /** Closing month ("YYYY-MM") of a Statement that should have closed and wasn't imported. */
+  missingStatementMonth: string | null
   /** PENDING ones and the MISSING ones ("No apareció") waiting to be dismissed. */
   upcomingInstallments: UpcomingInstallment[]
 }
@@ -49,8 +94,8 @@ export interface Cardholder {
 
 /** `GET /api/card-accounts`: everything the Tarjetas screen shows. */
 export interface CardAccountsOverview {
-  /** Each Card Account's next-Statement commitment, added up per Currency. */
-  commitment: Record<Currency, string | null>
+  /** Every Card Account's Commitment, added up per month, Currency and kind. */
+  commitment: HouseholdCommitment
   cardAccounts: CardAccount[]
   cardholders: Cardholder[]
   /** The Household's Users, to link Cardholders to. */
@@ -66,13 +111,25 @@ export function monthName(month: string): string {
   })
 }
 
+/** "diciembre", or "enero 2027" when the year differs from `currentMonth`'s. */
+export function monthLabel(month: string, currentMonth: string): string {
+  const name = monthName(month)
+  return month.slice(0, 4) === currentMonth.slice(0, 4) ? name : `${name} ${month.slice(0, 4)}`
+}
+
+/** The sum of a month's subtotals in one Currency, as a number (0 when none). */
+export function subtotalSum(subtotals: CurrencySubtotals | null): number {
+  if (!subtotals) return 0
+  return COMMITMENT_KINDS.reduce((sum, kind) => sum + Number(subtotals[kind] ?? 0), 0)
+}
+
 /** "29/10" from "2026-10-29". */
 export function shortDate(isoDate: string): string {
   const [, month, day] = isoDate.split("-")
   return `${day}/${month}`
 }
 
-/** True when the declared figure and the Cuotas pendientes disagree. */
+/** True when a floor's declared figure and the Cuotas pendientes disagree. */
 export function commitmentDiffers(commitment: CurrencyCommitment): boolean {
   return (
     commitment.declared !== null &&

@@ -31,6 +31,7 @@ model User {
   statementImports     StatementImport[]
   merchantRules        MerchantRule[]
   replacedExpenses     ReplacedExpense[]
+  statementPayments    StatementPayment[]
 }
 
 model RefreshToken {
@@ -328,6 +329,7 @@ model StatementImport {
   missedUpcomingInstallments   UpcomingInstallment[] @relation("UpcomingMarkedMissingBy")
   possibleDuplicates           PossibleDuplicate[]
   replacedExpenses             ReplacedExpense[]
+  payment                      StatementPayment?
 
   @@index([householdId, status])
   @@index([householdId, fileHash])
@@ -461,4 +463,27 @@ model ReplacedExpense {
   householdCategory HouseholdExpenseCategory? @relation(fields: [householdCategoryId], references: [id])
 
   @@index([statementImportId])
+}
+
+enum StatementPaymentKind {
+  FULL
+  PARTIAL
+}
+
+// What the Household paid on one Statement (ADR 0009): never an Expense.
+// Pesos and saved dollars can pay the same Statement; whether it was paid
+// in full is the User's call. Undoing the Statement's import removes it.
+model StatementPayment {
+  id                String               @id @default(cuid())
+  statementImportId String               @unique
+  amountArs         Decimal?             @db.Decimal(14, 2)
+  amountUsd         Decimal?             @db.Decimal(14, 2)
+  kind              StatementPaymentKind
+  paidOn            DateTime             @db.Date
+  recordedByUserId  String
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+
+  statementImport StatementImport @relation(fields: [statementImportId], references: [id], onDelete: Cascade)
+  recordedBy      User            @relation(fields: [recordedByUserId], references: [id])
 }

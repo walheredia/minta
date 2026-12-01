@@ -17,6 +17,7 @@ function anImport(overrides: Partial<StatementImport>): StatementImport {
     summary: null,
     totalsCheck: null,
     undoneAt: null,
+    hasPayment: false,
     created: { cardAccounts: [], cards: [], cardholders: [], upcomingInstallments: [] },
     ...overrides,
   }
@@ -290,6 +291,16 @@ describe("StatementImportCards", () => {
       expect(within(dialog).getByText(/Se borran los 23 gastos que cargó\. Las tarjetas quedan/)).toBeInTheDocument()
       fireEvent.click(within(dialog).getByRole("button", { name: "Sí, deshacer" }))
       await waitFor(() => expect(onUndo).toHaveBeenCalledWith("imp_1"))
+    })
+
+    it("says the Statement Payment goes too when one was recorded", () => {
+      renderCards([{ ...completed, hasPayment: true }])
+
+      const dialog = openUndo()
+
+      expect(dialog).toHaveTextContent(
+        "Se borran los 23 gastos que cargó. También se borra el pago que registraste. Las tarjetas quedan"
+      )
     })
 
     it("does nothing when the User cancels", async () => {

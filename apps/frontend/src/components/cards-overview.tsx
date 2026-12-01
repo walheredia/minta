@@ -1,26 +1,24 @@
 "use client"
 
-import { useCallback, useEffect, useId, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import Link from "next/link"
 import { CreditCard } from "lucide-react"
 import { CardAccountCard } from "@/components/card-account-card"
+import { CommitmentSection } from "@/components/commitment-section"
 import { CardholdersSection } from "@/components/cardholders-section"
 import { LoadError, loadJson, type LoadFailure } from "@/components/load-error"
-import { StatTile } from "@/components/stat-tile"
 import { buttonVariants } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { apiFetch } from "@/lib/api-client"
-import { CURRENCIES, type CardAccountsOverview, type Cardholder } from "@/lib/card-accounts"
+import type { CardAccountsOverview, Cardholder, StatementPayment } from "@/lib/card-accounts"
 
 type LoadState =
   | { status: "loading" }
   | { status: "error"; failure: LoadFailure }
   | { status: "ready"; overview: CardAccountsOverview }
 
-const overline = "text-xs font-medium uppercase tracking-wider text-muted-foreground"
-
 /**
- * The Tarjetas screen: what's committed for the next Statements, each Card
+ * The Tarjetas screen: the Commitment month by month, each Card
  * Account, and the Household's Cardholders ("Titulares").
  */
 export function CardsOverview() {
@@ -81,6 +79,29 @@ export function CardsOverview() {
     }
   }
 
+  /** The server's validation messages, or a generic one. */
+  async function errorsOf(response: Response): Promise<string[]> {
+    const body = (await response.json().catch(() => null)) as { message?: unknown } | null
+    if (Array.isArray(body?.message)) return body.message.map(String)
+    if (typeof body?.message === "string" && body.message) return [body.message]
+    return ["No pudimos guardar el pago. Probá otra vez."]
+  }
+
+  /** Records or removes a Statement Payment, then reloads in place: the Commitment changes with it. */
+  async function changePayment(statementId: string, payment: StatementPayment | null): Promise<string[] | null> {
+    try {
+      const response = await apiFetch(`/api/statement-imports/${statementId}/payment`, {
+        method: payment ? "PUT" : "DELETE",
+        ...(payment && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(payment) }),
+      })
+      if (!response.ok) return errorsOf(response)
+      await load()
+      return null
+    } catch {
+      return ["Sin conexión con el servidor. Revisá tu internet y probá otra vez."]
+    }
+  }
+
   async function updateCardholder(id: string, change: { name?: string; userId?: string | null }): Promise<boolean> {
     try {
       const response = await apiFetch(`/api/cardholders/${id}`, {
@@ -127,7 +148,7 @@ export function CardsOverview() {
 
       {state.status === "ready" && state.overview.cardAccounts.length > 0 && (
         <>
-          <CommitmentTiles commitment={state.overview.commitment} />
+          <CommitmentSection commitment={state.overview.commitment} cardAccounts={state.overview.cardAccounts} />
 
           <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
             {state.overview.cardAccounts.map((account) => (
@@ -136,6 +157,8 @@ export function CardsOverview() {
                 account={account}
                 onRename={(alias) => renameAccount(account.id, alias)}
                 onDismiss={dismissUpcoming}
+                onSavePayment={(statementId, payment) => changePayment(statementId, payment)}
+                onRemovePayment={(statementId) => changePayment(statementId, null)}
               />
             ))}
           </div>
@@ -150,30 +173,6 @@ export function CardsOverview() {
         </>
       )}
     </main>
-  )
-}
-
-/** "Comprometido para los próximos resúmenes": ARS and USD side by side, never added up. */
-function CommitmentTiles({ commitment }: { commitment: CardAccountsOverview["commitment"] }) {
-  const headingId = useId()
-
-  return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-3">
-      <h2 id={headingId} className={overline}>
-        Comprometido para los próximos resúmenes
-      </h2>
-      <div className="grid grid-cols-2 gap-3 sm:gap-4">
-        {CURRENCIES.map((currency) => (
-          <StatTile
-            key={currency}
-            label={currency === "ARS" ? "En pesos" : "En dólares"}
-            currency={currency}
-            amount={commitment[currency] ?? 0}
-            figureTestId={`commitment-${currency}`}
-          />
-        ))}
-      </div>
-    </section>
   )
 }
 
@@ -199,9 +198,9 @@ function LoadingState() {
     <div aria-busy="true" aria-label="Cargando tarjetas" className="flex flex-col gap-8">
       <div className="flex flex-col gap-3">
         <Skeleton className="h-4 w-64" />
-        <div className="grid grid-cols-2 gap-3 sm:gap-4">
-          <Skeleton className="h-24 rounded-xl" />
-          <Skeleton className="h-24 rounded-xl" />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
+          <Skeleton className="h-52 rounded-xl" />
+          <Skeleton className="h-52 rounded-xl" />
         </div>
       </div>
       <div className="grid gap-4 lg:grid-cols-2">

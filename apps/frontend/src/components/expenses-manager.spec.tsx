@@ -84,6 +84,7 @@ const processing: StatementImport = {
   summary: null,
   totalsCheck: null,
   undoneAt: null,
+  hasPayment: false,
   created: { cardAccounts: [], cards: [], cardholders: [], upcomingInstallments: [] },
 }
 

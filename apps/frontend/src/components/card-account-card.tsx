@@ -1,16 +1,18 @@
 "use client"
 
 import { useId, useState } from "react"
-import { ChevronDown, CircleAlert, Info } from "lucide-react"
+import Link from "next/link"
+import { ChevronDown, CircleAlert, CircleCheck, CircleDashed, FileWarning, CircleDot } from "lucide-react"
 import { InlineNameEdit } from "@/components/inline-name-edit"
 import { cardSurface } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { StatementPaymentForm } from "@/components/statement-payment-form"
 import {
-  CURRENCIES,
-  commitmentDiffers,
   monthName,
+  paymentStatus,
   shortDate,
   type CardAccount,
+  type StatementPayment,
 } from "@/lib/card-accounts"
 import { formatAmount } from "@/lib/expenses"
 import type { UpcomingInstallment } from "@/lib/statement-imports"
@@ -22,16 +24,20 @@ interface CardAccountCardProps {
   onRename: (alias: string) => Promise<boolean>
   /** Dismisses a Cuota pendiente; resolves false when it failed. */
   onDismiss: (upcomingId: string) => Promise<boolean>
+  /** Records or replaces a Statement's payment; resolves to error messages, or null when it worked. */
+  onSavePayment: (statementId: string, payment: StatementPayment) => Promise<string[] | null>
+  /** Removes a Statement's payment; resolves to error messages, or null when it worked. */
+  onRemovePayment: (statementId: string) => Promise<string[] | null>
 }
 
 const overline = "text-xs font-medium uppercase tracking-wider text-muted-foreground"
 
 /**
  * One Card Account on the Tarjetas screen: its name (alias, editable), its
- * Cards, what its next Statement already carries, its recent Statements and
- * its Cuotas pendientes.
+ * Cards, a Statement it is missing, its recent Statements (with what was
+ * paid on each) and its Cuotas pendientes.
  */
-export function CardAccountCard({ account, onRename, onDismiss }: CardAccountCardProps) {
+export function CardAccountCard({ account, onRename, onDismiss, onSavePayment, onRemovePayment }: CardAccountCardProps) {
   const titleId = useId()
   const meta = [account.alias ? account.issuer : null, account.accountSuffix ? `cuenta ••${account.accountSuffix}` : null]
     .filter(Boolean)
@@ -59,7 +65,7 @@ export function CardAccountCard({ account, onRename, onDismiss }: CardAccountCar
         {meta && <p className="text-xs text-muted-foreground">{meta}</p>}
       </header>
 
-      <NextStatement account={account} />
+      {account.missingStatementMonth && <MissingStatementNotice month={account.missingStatementMonth} />}
 
       <section aria-label="Tarjetas" className="border-t px-4 py-3 sm:px-5">
         <ul className="flex flex-col gap-2">
@@ -83,12 +89,14 @@ export function CardAccountCard({ account, onRename, onDismiss }: CardAccountCar
       {account.recentStatements.length > 0 && (
         <section aria-label="Últimos resúmenes" className="border-t px-4 py-3 sm:px-5">
           <h3 className={overline}>Últimos resúmenes</h3>
-          <ul className="mt-2 flex flex-col gap-1 text-sm tabular-nums">
+          <ul className="mt-1 flex flex-col divide-y">
             {account.recentStatements.map((statement) => (
-              <li key={statement.id} className="flex justify-between gap-3">
-                <span>Cierre {shortDate(statement.closingDate)}</span>
-                <span className="text-muted-foreground">vence {shortDate(statement.dueDate)}</span>
-              </li>
+              <StatementRow
+                key={statement.id}
+                statement={statement}
+                onSavePayment={(payment) => onSavePayment(statement.id, payment)}
+                onRemovePayment={() => onRemovePayment(statement.id)}
+              />
             ))}
           </ul>
         </section>
@@ -101,38 +109,87 @@ export function CardAccountCard({ account, onRename, onDismiss }: CardAccountCar
   )
 }
 
-/** What the next Statement already carries, per Currency, with a note when the sources disagree. */
-function NextStatement({ account }: { account: CardAccount }) {
-  const next = account.nextStatement
-  const committed = next ? CURRENCIES.flatMap((currency) => (next[currency] ? [{ currency, ...next[currency] }] : [])) : []
-  const differing = committed.filter(commitmentDiffers)
+/** A Statement that should have closed and wasn't imported: the Commitment misses its balance. */
+function MissingStatementNotice({ month }: { month: string }) {
+  return (
+    <p className="flex items-start gap-2 border-t bg-muted/40 px-4 py-3 text-sm sm:px-5">
+      <FileWarning aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+      <span>
+        {`Ya cerró el resumen de ${monthName(month)}. `}
+        <Link href="/gastos" className="font-medium text-primary underline-offset-4 hover:underline">
+          Importalo
+        </Link>
+        {" para ver lo que tenés que pagar."}
+      </span>
+    </p>
+  )
+}
+
+/** One recent Statement: its dates, whether it was paid, and the inline Statement Payment form. */
+function StatementRow({
+  statement,
+  onSavePayment,
+  onRemovePayment,
+}: {
+  statement: CardAccount["recentStatements"][number]
+  onSavePayment: (payment: StatementPayment) => Promise<string[] | null>
+  onRemovePayment: () => Promise<string[] | null>
+}) {
+  const [editing, setEditing] = useState(false)
+  const { payment } = statement
+  const StatusIcon = !payment ? CircleDashed : payment.kind === "FULL" ? CircleCheck : CircleDot
+  const paid = payment
+    ? [payment.amountArs && formatAmount(payment.amountArs, "ARS"), payment.amountUsd && formatAmount(payment.amountUsd, "USD")]
+        .filter(Boolean)
+        .join(" + ")
+    : null
 
   return (
-    <section aria-label="Próximo resumen" className="border-t bg-muted/40 px-4 py-3 sm:px-5">
-      <h3 className={overline}>{next ? `Próximo resumen · ${monthName(next.month)}` : "Próximo resumen"}</h3>
-      {committed.length > 0 ? (
-        <div className="mt-1 flex flex-wrap items-baseline gap-x-5 gap-y-1">
-          {committed.map((commitment) => (
-            <p key={commitment.currency} className="flex items-baseline gap-1.5">
-              <span className="text-xl font-semibold tracking-tight tabular-nums">
-                {formatAmount(commitment.amount, commitment.currency)}
-              </span>
-              <span className="text-xs text-muted-foreground">{commitment.currency}</span>
-            </p>
-          ))}
-        </div>
-      ) : (
-        <p className="mt-1 text-sm text-muted-foreground">No hay cuotas anotadas para ese resumen.</p>
-      )}
-      {differing.map((commitment) => (
-        <p key={commitment.currency} className="mt-1.5 flex items-start gap-1.5 text-xs text-muted-foreground">
-          <Info aria-hidden className="mt-px size-3.5 shrink-0" />
+    <li className="flex flex-col py-2.5">
+      <div className="flex items-center justify-between gap-3 text-sm">
+        <div className="flex min-w-0 flex-col tabular-nums">
           <span>
-            {`El último resumen dice ${formatAmount(commitment.amount, commitment.currency)}. Las cuotas que tenemos anotadas suman ${formatAmount(commitment.fromInstallments!, commitment.currency)}.`}
+            Cierre {shortDate(statement.closingDate)}
+            <span className="text-muted-foreground"> · vence {shortDate(statement.dueDate)}</span>
           </span>
-        </p>
-      ))}
-    </section>
+          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <StatusIcon aria-hidden className={cn("size-3.5 shrink-0", payment && "text-primary")} />
+            <span className="truncate">
+              {paymentStatus(payment)}
+              {paid && ` · ${paid}`}
+            </span>
+          </span>
+        </div>
+        {!editing && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="compact"
+            onClick={() => setEditing(true)}
+            aria-label={`${payment ? "Editar pago" : "Registrar pago"} del resumen con cierre ${shortDate(statement.closingDate)}`}
+          >
+            {payment ? "Editar pago" : "Registrar pago"}
+          </Button>
+        )}
+      </div>
+      {editing && (
+        <StatementPaymentForm
+          label={`Pago del resumen con cierre ${shortDate(statement.closingDate)}`}
+          payment={payment}
+          onSave={async (next) => {
+            const failure = await onSavePayment(next)
+            if (!failure) setEditing(false)
+            return failure
+          }}
+          onRemove={async () => {
+            const failure = await onRemovePayment()
+            if (!failure) setEditing(false)
+            return failure
+          }}
+          onCancel={() => setEditing(false)}
+        />
+      )}
+    </li>
   )
 }
 
