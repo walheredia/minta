@@ -426,12 +426,25 @@ describe('Card Accounts (e2e)', () => {
       ['more than two decimals', { amountArs: '10.001', kind: 'FULL', paidOn: '2026-12-05' }],
       ['an unknown kind', { amountArs: '10', kind: 'SOME', paidOn: '2026-12-05' }],
       ['a date in the future', { amountArs: '10', kind: 'FULL', paidOn: '2026-12-06' }],
+      ['an amount too large to store', { amountArs: '1000000000000', kind: 'FULL', paidOn: '2026-12-05' }],
     ])('rejects a payment with %s', async (_, payment) => {
       today('2026-12-05');
       const agent = await registerAndLogin();
       const galicia = await importStatement(agent, GALICIA);
 
       await agent.put(`/api/statement-imports/${galicia.id}/payment`).send(payment).expect(400);
+    });
+
+    it('is a 404 for a Statement still waiting for its review', async () => {
+      today('2026-12-05');
+      const agent = await registerAndLogin();
+      const galicia = await importStatement(agent, GALICIA);
+      await prisma.statementImport.update({ where: { id: galicia.id }, data: { status: 'READY_FOR_REVIEW' } });
+
+      await agent
+        .put(`/api/statement-imports/${galicia.id}/payment`)
+        .send({ amountArs: '10', kind: 'FULL', paidOn: '2026-12-05' })
+        .expect(404);
     });
 
     it("is a 404 for another Household's Statement", async () => {

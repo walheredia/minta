@@ -8,12 +8,9 @@ import { Label } from "@/components/ui/label"
 import type { PaymentKind, StatementPayment } from "@/lib/card-accounts"
 import { cn } from "@/lib/utils"
 
-/** Today in the browser's time zone ("YYYY-MM-DD"), not UTC: late at night it is still today. */
-function localToday(): string {
-  const now = new Date()
-  const month = String(now.getMonth() + 1).padStart(2, "0")
-  const day = String(now.getDate()).padStart(2, "0")
-  return `${now.getFullYear()}-${month}-${day}`
+/** Today in Buenos Aires ("YYYY-MM-DD"), the day the server checks "not in the future" against. */
+function argentinaToday(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires" }).format(new Date())
 }
 
 export const NO_AMOUNT_MESSAGE = "Escribí cuánto pagaste en pesos, en dólares o en los dos."
@@ -43,9 +40,10 @@ export function StatementPaymentForm({ label, payment, onSave, onRemove, onCance
   const [amountArs, setAmountArs] = useState(payment?.amountArs ?? "")
   const [amountUsd, setAmountUsd] = useState(payment?.amountUsd ?? "")
   const [kind, setKind] = useState<PaymentKind>(payment?.kind ?? "FULL")
-  const [paidOn, setPaidOn] = useState(payment?.paidOn ?? localToday)
+  const [paidOn, setPaidOn] = useState(payment?.paidOn ?? argentinaToday)
   const [errors, setErrors] = useState<string[]>([])
   const [busy, setBusy] = useState<"saving" | "removing" | null>(null)
+  const [confirmingRemove, setConfirmingRemove] = useState(false)
   const noAmount = errors.includes(NO_AMOUNT_MESSAGE)
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -68,10 +66,15 @@ export function StatementPaymentForm({ label, payment, onSave, onRemove, onCance
   }
 
   async function handleRemove() {
+    if (!confirmingRemove) {
+      setConfirmingRemove(true)
+      return
+    }
     setBusy("removing")
     setErrors([])
     const failure = await onRemove()
     setBusy(null)
+    setConfirmingRemove(false)
     if (failure) setErrors(failure)
   }
 
@@ -112,7 +115,7 @@ export function StatementPaymentForm({ label, payment, onSave, onRemove, onCance
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <fieldset className="flex flex-col gap-1.5">
-          <legend className="mb-1.5 text-sm font-medium">¿Cuánto pagaste?</legend>
+          <legend className="mb-1.5 text-sm font-medium">¿Pagaste todo?</legend>
           <div className="grid h-10 grid-cols-2 rounded-lg bg-muted p-1">
             {KIND_OPTIONS.map((option) => (
               <label
@@ -140,7 +143,7 @@ export function StatementPaymentForm({ label, payment, onSave, onRemove, onCance
           <Input
             id={`${id}-date`}
             type="date"
-            max={localToday()}
+            max={argentinaToday()}
             value={paidOn}
             onChange={(event) => setPaidOn(event.target.value)}
           />
@@ -162,13 +165,16 @@ export function StatementPaymentForm({ label, payment, onSave, onRemove, onCance
         {payment && (
           <Button
             type="button"
-            variant="ghost"
+            variant={confirmingRemove ? "destructive" : "ghost"}
             size="lg"
             disabled={busy !== null}
             onClick={() => void handleRemove()}
-            className="text-destructive hover:bg-destructive/10 hover:text-destructive sm:mr-auto"
+            className={cn(
+              "sm:mr-auto",
+              !confirmingRemove && "text-destructive hover:bg-destructive/10 hover:text-destructive"
+            )}
           >
-            {busy === "removing" ? "Borrando…" : "Borrar pago"}
+            {busy === "removing" ? "Borrando…" : confirmingRemove ? "Sí, borrar el pago" : "Borrar pago"}
           </Button>
         )}
         <Button type="button" variant="ghost" size="lg" disabled={busy !== null} onClick={onCancel} className="sm:ml-auto">

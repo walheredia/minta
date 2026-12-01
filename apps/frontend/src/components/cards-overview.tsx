@@ -79,12 +79,18 @@ export function CardsOverview() {
     }
   }
 
-  /** The server's validation messages, or a generic one. */
-  async function errorsOf(response: Response): Promise<string[]> {
+  /** The server's validation messages, or `fallback`. */
+  async function errorsOf(response: Response, fallback: string): Promise<string[]> {
     const body = (await response.json().catch(() => null)) as { message?: unknown } | null
     if (Array.isArray(body?.message)) return body.message.map(String)
     if (typeof body?.message === "string" && body.message) return [body.message]
-    return ["No pudimos guardar el pago. Probá otra vez."]
+    return [fallback]
+  }
+
+  /** Reloads in place; a failed reload keeps what's on screen rather than replacing it with an error. */
+  async function reloadQuietly() {
+    const loaded = await loadJson<CardAccountsOverview>(() => apiFetch("/api/card-accounts"))
+    if (!("failure" in loaded)) setState({ status: "ready", overview: loaded.data })
   }
 
   /** Records or removes a Statement Payment, then reloads in place: the Commitment changes with it. */
@@ -94,8 +100,10 @@ export function CardsOverview() {
         method: payment ? "PUT" : "DELETE",
         ...(payment && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(payment) }),
       })
-      if (!response.ok) return errorsOf(response)
-      await load()
+      if (!response.ok) {
+        return errorsOf(response, payment ? "No pudimos guardar el pago. Probá otra vez." : "No pudimos borrar el pago. Probá otra vez.")
+      }
+      await reloadQuietly()
       return null
     } catch {
       return ["Sin conexión con el servidor. Revisá tu internet y probá otra vez."]
@@ -157,7 +165,7 @@ export function CardsOverview() {
                 account={account}
                 onRename={(alias) => renameAccount(account.id, alias)}
                 onDismiss={dismissUpcoming}
-                onSavePayment={(statementId, payment) => changePayment(statementId, payment)}
+                onSavePayment={changePayment}
                 onRemovePayment={(statementId) => changePayment(statementId, null)}
               />
             ))}

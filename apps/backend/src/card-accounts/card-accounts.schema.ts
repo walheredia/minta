@@ -32,7 +32,8 @@ const paymentAmount = z
   .nullish()
   .transform((value) => (value === '' || value === null || value === undefined ? null : String(value)))
   .refine((value) => value === null || /^\d+(\.\d{1,2})?$/.test(value), 'Escribí un monto con hasta dos decimales.')
-  .refine((value) => value === null || Number(value) > 0, 'El monto debe ser mayor a 0.');
+  .refine((value) => value === null || Number(value) > 0, 'El monto debe ser mayor a 0.')
+  .refine((value) => value === null || Number(value) < 1e12, 'El monto es demasiado grande.');
 
 /** A Statement Payment (ADR 0009): pesos, saved dollars or both; full or partial is the User's call. */
 export const statementPaymentSchema = z

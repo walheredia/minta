@@ -120,7 +120,9 @@ export function monthLabel(month: string, currentMonth: string): string {
 /** The sum of a month's subtotals in one Currency, as a number (0 when none). */
 export function subtotalSum(subtotals: CurrencySubtotals | null): number {
   if (!subtotals) return 0
-  return COMMITMENT_KINDS.reduce((sum, kind) => sum + Number(subtotals[kind] ?? 0), 0)
+  // Added up in cents, so two-decimal figures don't pick up floating-point noise.
+  const cents = COMMITMENT_KINDS.reduce((sum, kind) => sum + Math.round(Number(subtotals[kind] ?? 0) * 100), 0)
+  return cents / 100
 }
 
 /** "29/10" from "2026-10-29". */

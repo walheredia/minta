@@ -156,7 +156,7 @@ Used when a row of a card takes a small record of its own (e.g. "Registrar pago"
 
 - The row shows its state on a muted meta line with an icon and text (`CircleDashed` "Sin pagar", `CircleDot` "Pago parcial", `CircleCheck` "Pagado", icons `text-primary` once recorded) and a ghost compact action on the right that names the result ("Registrar pago", "Editar pago") with an `aria-label` naming the row.
 - The action unfolds a labelled form inside the row (`aria-label`), `h-10` fields two per line from `sm`. A choice between two values is a segmented control: a `bg-muted p-1 h-10` track with two radio labels, the chosen one on `bg-card` (`shadow-xs`, hairline ring in dark), focus ring on the label.
-- Buttons: primary "Guardar …" and ghost "Cancelar" right-aligned; when a record exists, a ghost destructive "Borrar …" on the left. Stacked full-width below `sm`, primary on top.
+- Buttons: primary "Guardar …" and ghost "Cancelar" right-aligned; when a record exists, a ghost destructive "Borrar …" on the left that confirms inline: the first press turns it into a `variant="destructive"` "Sí, borrar …", the second removes. Stacked full-width below `sm`, primary on top.
 - Errors inline (`role="alert"` block, `aria-invalid` on the fields concerned, focus moved there); a failed save keeps the form open. On success the form closes and the row and the figures it affects update in place.
 
 ### Lists of records (gastos)

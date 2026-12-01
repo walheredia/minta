@@ -230,7 +230,7 @@ function CommitmentDetail({ commitment, cardAccounts }: CommitmentSectionProps) 
         <table className="w-full min-w-max text-sm">
           <caption className="sr-only">Compromisos por cuenta de tarjeta y mes</caption>
           <thead>
-            <tr className="border-b bg-muted/50 text-left">
+            <tr className="border-b bg-muted text-left">
               <th scope="col" className="sticky left-0 z-10 bg-muted px-4 py-2.5 font-medium text-muted-foreground">
                 Cuenta
               </th>
@@ -251,8 +251,10 @@ function CommitmentDetail({ commitment, cardAccounts }: CommitmentSectionProps) 
           <tbody className="divide-y">
             {cardAccounts.map((account) => (
               <tr key={account.id}>
-                <th scope="row" className="sticky left-0 z-10 max-w-40 truncate bg-card px-4 py-3 text-left font-medium">
-                  {account.displayName}
+                <th scope="row" className="sticky left-0 z-10 bg-card px-4 py-3 text-left font-medium">
+                  <span className="block max-w-40 truncate" title={account.displayName}>
+                    {account.displayName}
+                  </span>
                 </th>
                 {months.map(({ month }) => {
                   const cell = account.commitments.find((commitment) => commitment.month === month)
@@ -280,7 +282,7 @@ function CommitmentDetail({ commitment, cardAccounts }: CommitmentSectionProps) 
                 })}
               </tr>
             ))}
-            <tr className="bg-muted/50 font-semibold">
+            <tr className="bg-muted font-semibold">
               <th scope="row" className="sticky left-0 z-10 bg-muted px-4 py-3 text-left">
                 Total
               </th>

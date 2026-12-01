@@ -141,7 +141,8 @@ function importedCommitment(statement: CommitmentStatement, month: string): Acco
   const commitment: AccountMonthCommitment = { month, kind, statementId: statement.id, ARS: null, USD: null };
   for (const currency of CURRENCIES) {
     const amount = statement.payment ? statement.payment.amounts[currency] : balanceDue(statement, currency);
-    if (amount && !amount.isZero()) commitment[currency] = figure(amount);
+    // A negative balance is money in favour: nothing to pay.
+    if (amount && amount.greaterThan(0)) commitment[currency] = figure(amount);
   }
   return commitment.ARS || commitment.USD || statement.payment ? commitment : null;
 }

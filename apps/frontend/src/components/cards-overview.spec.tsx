@@ -391,7 +391,7 @@ describe("CardsOverview", () => {
     expect(within(account).getByRole("form", { name: /Pago del resumen/ })).toBeInTheDocument()
   })
 
-  it("edits a recorded payment with its values, and removes it", async () => {
+  it("edits a recorded payment with its values, and removes it after confirming", async () => {
     const recorded: CardAccount = {
       ...galicia,
       recentStatements: [
@@ -413,6 +413,8 @@ describe("CardsOverview", () => {
     expect(within(account).getByLabelText("Pagaste en pesos")).toHaveValue(99000)
     expect(within(account).getByLabelText("Pago total")).toBeChecked()
     fireEvent.click(within(account).getByRole("button", { name: "Borrar pago" }))
+    expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false)
+    fireEvent.click(within(account).getByRole("button", { name: "Sí, borrar el pago" }))
 
     await waitFor(() => expect(within(account).getByText("Sin pagar")).toBeInTheDocument())
     expect(within(account).queryByRole("form")).not.toBeInTheDocument()

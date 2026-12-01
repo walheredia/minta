@@ -194,11 +194,11 @@ export class CardAccountsService {
     };
   }
 
-  /** A standing Statement of the User's Household, or a 404. */
-  private async standingStatementOr404(userId: string, id: string) {
+  /** A completed, not-undone Statement of the User's Household (the only ones a payment goes on), or a 404. */
+  private async payableStatementOr404(userId: string, id: string) {
     const householdId = await householdIdOf(this.prisma, userId);
     const statement = await this.prisma.statementImport.findFirst({
-      where: { ...standingStatement, id, householdId },
+      where: { ...standingStatement, status: 'COMPLETED', id, householdId },
       select: { id: true },
     });
     if (!statement) throw new NotFoundException();
@@ -206,7 +206,7 @@ export class CardAccountsService {
 
   /** Records a Statement's Statement Payment, or replaces it (ADR 0009). Never an Expense. */
   async recordPayment(userId: string, id: string, dto: StatementPaymentDto) {
-    await this.standingStatementOr404(userId, id);
+    await this.payableStatementOr404(userId, id);
     const data = {
       amountArs: dto.amountArs,
       amountUsd: dto.amountUsd,
@@ -223,7 +223,7 @@ export class CardAccountsService {
   }
 
   async removePayment(userId: string, id: string): Promise<void> {
-    await this.standingStatementOr404(userId, id);
+    await this.payableStatementOr404(userId, id);
     await this.prisma.statementPayment.deleteMany({ where: { statementImportId: id } });
   }
 
