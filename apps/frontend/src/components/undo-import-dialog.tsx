@@ -18,6 +18,8 @@ import { Button } from "@/components/ui/button"
 interface UndoImportDialogProps {
   /** How many Expenses the import recorded, to say what goes. */
   expenseCount: number
+  /** A Statement Payment is recorded on its Statement: it goes too. */
+  hasPayment?: boolean
   /** Undoes the import; resolves to an error message, or null when it worked. */
   onUndo: () => Promise<string | null>
   /** The trigger's text. */
@@ -34,7 +36,7 @@ function expensesGo(count: number): string {
  * an alert dialog (DESIGN.md, "Async job status card"). The import's
  * Expenses go; its Card Accounts stay, and the Statement can be imported again.
  */
-export function UndoImportDialog({ expenseCount, onUndo, label = "Deshacer", className }: UndoImportDialogProps) {
+export function UndoImportDialog({ expenseCount, hasPayment = false, onUndo, label = "Deshacer", className }: UndoImportDialogProps) {
   const [open, setOpen] = useState(false)
   const [undoing, setUndoing] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -79,7 +81,8 @@ export function UndoImportDialog({ expenseCount, onUndo, label = "Deshacer", cla
         <AlertDialogHeader>
           <AlertDialogTitle>¿Deshacer esta importación?</AlertDialogTitle>
           <AlertDialogDescription>
-            {expensesGo(expenseCount)} Las tarjetas quedan, y después podés volver a importar el resumen.
+            {expensesGo(expenseCount)}
+            {hasPayment && " También se borra el pago que registraste."} Las tarjetas quedan, y después podés volver a importar el resumen.
           </AlertDialogDescription>
         </AlertDialogHeader>
         {error && (

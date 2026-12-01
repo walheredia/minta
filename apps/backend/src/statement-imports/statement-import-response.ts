@@ -11,6 +11,7 @@ const cardsInOrder = { orderBy: orderOfCreation } as const;
 export const statementImportWithResult = {
   include: {
     cardAccount: { include: { cards: cardsInOrder } },
+    payment: { select: { id: true } },
     createdCardAccounts: { include: { cards: cardsInOrder }, orderBy: orderOfCreation },
     createdCards: { include: { cardholder: true }, orderBy: orderOfCreation },
     createdCardholders: { orderBy: orderOfCreation },
@@ -106,6 +107,8 @@ export function toStatementImportResponse(statementImport: StatementImportWithRe
     },
     totalsCheck: extracted ? totalsCheckOf(statementImport) : null,
     undoneAt: statementImport.undoneAt,
+    /** A Statement Payment is recorded on it: undoing the import removes it too. */
+    hasPayment: statementImport.payment !== null,
     created: {
       cardAccounts: statementImport.createdCardAccounts.map((account) => ({
         id: account.id,

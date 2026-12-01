@@ -98,6 +98,7 @@ function anImport(
     created: { cardAccounts: [], cards: [], cardholders: [], upcomingInstallments: [] },
     totalsCheck: null,
     undoneAt: null,
+    hasPayment: false,
     review: { groups, duplicates },
     ...overrides,
   }

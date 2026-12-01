@@ -212,7 +212,7 @@ export class StatementImportsService {
    * Undoes a whole import (spec, `DELETE /api/statement-imports/:id`): its
    * Expenses, Statement Lines and the Upcoming Installments it created go;
    * those it consumed are PENDING again; hand-entered Expenses its review
-   * replaced come back. Card Accounts, Cards, Cardholders
+   * replaced come back, and its Statement Payment goes. Card Accounts, Cards, Cardholders
    * and Merchant Rules stay. The import is kept, marked undone, so it still
    * counts against the monthly quota but no longer blocks re-importing its
    * file or Statement.
@@ -234,6 +234,7 @@ export class StatementImportsService {
       await tx.expense.deleteMany({ where: { statementImportId: id } });
       await undoInstallments(tx, id);
       await restoreReplacedExpenses(tx, id);
+      await tx.statementPayment.deleteMany({ where: { statementImportId: id } });
       await tx.statementImport.update({ where: { id }, data: { undoneAt: new Date() } });
     });
   }

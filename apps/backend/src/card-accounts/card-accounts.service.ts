@@ -8,8 +8,16 @@ import {
   toUpcomingInstallmentResponse,
   upcomingInstallmentOrder,
 } from '../statement-imports/upcoming-installment-response.js';
-import { nextStatementCommitment, overallCommitment } from './commitment.js';
-import type { UpdateCardAccountDto, UpdateCardholderDto } from './card-accounts.schema.js';
+import {
+  accountCommitments,
+  balanceDue,
+  householdCommitment,
+  missingStatementMonth,
+  startOfMonth,
+  todayInArgentina,
+  type CommitmentStatement,
+} from './commitment.js';
+import type { StatementPaymentDto, UpdateCardAccountDto, UpdateCardholderDto } from './card-accounts.schema.js';
 
 /** How many Statements each Card Account lists. */
 const RECENT_STATEMENTS = 3;
@@ -20,6 +28,58 @@ const standingStatement = {
   undoneAt: null,
   closingDate: { not: null },
 } satisfies Prisma.StatementImportWhereInput;
+
+/** What the Commitment reads from a Statement Import. */
+const commitmentSelect = {
+  id: true,
+  closingDate: true,
+  dueDate: true,
+  upcomingInstallmentTotals: true,
+  declaredBalanceDueArs: true,
+  declaredBalanceDueUsd: true,
+  declaredPreviousBalanceArs: true,
+  declaredPreviousBalanceUsd: true,
+  declaredPaymentsArs: true,
+  declaredPaymentsUsd: true,
+  extractedChargesArs: true,
+  extractedChargesUsd: true,
+  payment: { select: { amountArs: true, amountUsd: true, kind: true, paidOn: true } },
+} satisfies Prisma.StatementImportSelect;
+
+type PaymentRow = { amountArs: Prisma.Decimal | null; amountUsd: Prisma.Decimal | null; kind: 'FULL' | 'PARTIAL'; paidOn: Date };
+
+function toPaymentResponse(payment: PaymentRow) {
+  return {
+    amountArs: payment.amountArs?.toFixed(2) ?? null,
+    amountUsd: payment.amountUsd?.toFixed(2) ?? null,
+    kind: payment.kind,
+    paidOn: isoDate(payment.paidOn)!,
+  };
+}
+
+type CommitmentRow = Prisma.StatementImportGetPayload<{ select: typeof commitmentSelect }>;
+
+function toCommitmentStatement(row: CommitmentRow): CommitmentStatement {
+  return {
+    id: row.id,
+    closingDate: row.closingDate!,
+    dueDate: row.dueDate,
+    upcomingInstallmentTotals: row.upcomingInstallmentTotals,
+    balanceDue: { ARS: row.declaredBalanceDueArs, USD: row.declaredBalanceDueUsd },
+    previousBalance: { ARS: row.declaredPreviousBalanceArs, USD: row.declaredPreviousBalanceUsd },
+    payments: { ARS: row.declaredPaymentsArs, USD: row.declaredPaymentsUsd },
+    extractedCharges: { ARS: row.extractedChargesArs, USD: row.extractedChargesUsd },
+    payment: row.payment ? { amounts: { ARS: row.payment.amountArs, USD: row.payment.amountUsd } } : null,
+  };
+}
+
+function balanceDueOf(statement: CommitmentStatement) {
+  const amountIn = (currency: 'ARS' | 'USD') => {
+    const amount = balanceDue(statement, currency);
+    return amount?.greaterThan(0) ? amount.toFixed(2) : null;
+  };
+  return { ARS: amountIn('ARS'), USD: amountIn('USD') };
+}
 
 const userSelect = { select: { id: true, name: true, email: true } } as const;
 
@@ -45,14 +105,15 @@ export class CardAccountsService {
 
   /**
    * The Tarjetas screen: the Household's Card Accounts with their Cards,
-   * recent Statements, Cuotas pendientes and next-Statement commitment, the
-   * overall commitment per Currency, its Cardholders, and its Users (to link
-   * Cardholders to).
+   * recent Statements, Cuotas pendientes, month-by-month Commitment and a
+   * Statement that closed without being imported; the Household's
+   * Commitment; its Cardholders, and its Users (to link Cardholders to).
    */
   async findAll(userId: string) {
     const householdId = await householdIdOf(this.prisma, userId);
+    const today = todayInArgentina();
 
-    const [accounts, cardholders, members] = await Promise.all([
+    const [accounts, dueFromThisMonth, cardholders, members] = await Promise.all([
       this.prisma.cardAccount.findMany({
         where: { householdId },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -65,13 +126,18 @@ export class CardAccountsService {
             where: standingStatement,
             orderBy: [{ closingDate: 'desc' }, { createdAt: 'desc' }],
             take: RECENT_STATEMENTS,
-            select: { id: true, closingDate: true, dueDate: true, upcomingInstallmentTotals: true },
+            select: commitmentSelect,
           },
           upcomingInstallments: {
             where: { status: { in: ['PENDING', 'MISSING'] } },
             orderBy: upcomingInstallmentOrder,
           },
         },
+      }),
+      // Statements due from this month on, which the recent ones may not cover.
+      this.prisma.statementImport.findMany({
+        where: { ...standingStatement, householdId, dueDate: { gte: startOfMonth(today) } },
+        select: { ...commitmentSelect, cardAccountId: true },
       }),
       this.prisma.cardholder.findMany({
         where: { householdId },
@@ -86,9 +152,16 @@ export class CardAccountsService {
     ]);
 
     const cardAccounts = accounts.map((account) => {
-      const [latest] = account.statementImports;
-      const nextStatement = nextStatementCommitment(
-        latest?.closingDate ? { closingDate: latest.closingDate, upcomingInstallmentTotals: latest.upcomingInstallmentTotals } : null,
+      const statements = new Map<string, CommitmentRow>();
+      for (const row of [...account.statementImports, ...dueFromThisMonth.filter((row) => row.cardAccountId === account.id)]) {
+        statements.set(row.id, row);
+      }
+      const newestFirst = [...statements.values()]
+        .map(toCommitmentStatement)
+        .sort((a, b) => b.closingDate.getTime() - a.closingDate.getTime());
+      const commitments = accountCommitments(
+        today,
+        newestFirst,
         account.upcomingInstallments.filter((upcoming) => upcoming.status === 'PENDING'),
       );
       return {
@@ -110,18 +183,59 @@ export class CardAccountsService {
           id: statement.id,
           closingDate: isoDate(statement.closingDate),
           dueDate: isoDate(statement.dueDate),
+          /** What it asks for per Currency (printed, else derived); a full payment starts from it. */
+          balanceDue: balanceDueOf(toCommitmentStatement(statement)),
+          payment: statement.payment ? toPaymentResponse(statement.payment) : null,
         })),
-        nextStatement,
+        commitments,
+        /** The closing month ("YYYY-MM") of a Statement that should have closed and wasn't imported. */
+        missingStatementMonth: missingStatementMonth(today, newestFirst[0]?.closingDate ?? null),
         upcomingInstallments: account.upcomingInstallments.map(toUpcomingInstallmentResponse),
       };
     });
 
     return {
-      commitment: overallCommitment(cardAccounts.map((account) => account.nextStatement)),
+      commitment: householdCommitment(
+        today,
+        cardAccounts.map((account) => account.commitments),
+      ),
       cardAccounts,
       cardholders: cardholders.map(toCardholderResponse),
       members: members.map(({ user }) => ({ id: user.id, name: displayName(user) })),
     };
+  }
+
+  /** A completed, not-undone Statement of the User's Household (the only ones a payment goes on), or a 404. */
+  private async payableStatementOr404(userId: string, id: string) {
+    const householdId = await householdIdOf(this.prisma, userId);
+    const statement = await this.prisma.statementImport.findFirst({
+      where: { ...standingStatement, status: 'COMPLETED', id, householdId },
+      select: { id: true },
+    });
+    if (!statement) throw new NotFoundException();
+  }
+
+  /** Records a Statement's Statement Payment, or replaces it (ADR 0009). Never an Expense. */
+  async recordPayment(userId: string, id: string, dto: StatementPaymentDto) {
+    await this.payableStatementOr404(userId, id);
+    const data = {
+      amountArs: dto.amountArs,
+      amountUsd: dto.amountUsd,
+      kind: dto.kind,
+      paidOn: new Date(`${dto.paidOn}T00:00:00Z`),
+      recordedByUserId: userId,
+    };
+    const payment = await this.prisma.statementPayment.upsert({
+      where: { statementImportId: id },
+      create: { statementImportId: id, ...data },
+      update: data,
+    });
+    return toPaymentResponse(payment);
+  }
+
+  async removePayment(userId: string, id: string): Promise<void> {
+    await this.payableStatementOr404(userId, id);
+    await this.prisma.statementPayment.deleteMany({ where: { statementImportId: id } });
   }
 
   async updateCardAccount(userId: string, id: string, dto: UpdateCardAccountDto) {

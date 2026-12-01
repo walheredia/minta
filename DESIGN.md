@@ -140,6 +140,25 @@ Rules:
 - **ARS and USD are never summed or converted into one figure** (ADR 0002). Totals appear as separate stat tiles side by side.
 - Stat tile: overline label, hero figure, optional delta/meta line. No icons-in-colored-circles filler. Always the `StatTile` component (overline + Currency badge, hero figure, meta), on every screen, in a `grid-cols-2` row that spans the content width. A Currency the data doesn't deal in (a peso-only Statement) gets no tile, never a "US$ 0,00" one.
 
+### Commitment bars
+
+Used for what the Household owes its cards month by month (Tarjetas, "Compromisos por mes").
+
+- **One chart per Currency**, never mixed (ADR 0002): a `Card` per Currency with the overline ("En pesos", "En dólares") and the Currency badge, side by side from `sm`, stacked below it. A Currency with no figure in the window gets no chart; nothing at all shows one muted line in a dashed box ("No tenés nada comprometido para estos meses.").
+- **Three columns**: the current month and the next two. Each column has its total above the bar (`formatAmount`, `tabular-nums`; the current month `text-sm sm:text-base font-semibold text-foreground`, the rest `text-xs sm:text-sm text-muted-foreground`), the bar, and the month name under it (semibold for the current month; the year only when it differs from the current one). An empty month shows "—" over a hairline.
+- **Bars** grow from a common baseline in a fixed-height area (`h-28`, `max-w-16`), height relative to the highest month of that chart (data-driven inline height is the one allowed inline style). Kinds stack bottom-up: paid `bg-chart-5`, due `bg-primary`, floor `bg-primary/20` with a dashed `border-primary` (a minimum, so it reads unfinished).
+- **Never color alone**: a text legend lists only the kinds shown, each `li` carries an `aria-label` with the month and every part in words ("diciembre: $ 96.800,50 a pagar, $ 19.000,00 mínimo"), and a muted note explains floors when any is shown.
+- **Detail**: a ghost compact "Ver detalle" / "Ocultar detalle" disclosure (`aria-expanded`, chevron) under the charts unfolds a table on a `cardSurface` that scrolls sideways inside itself (`overflow-x-auto`), with the row header column `sticky left-0` on an opaque surface. One row per Card Account plus a `bg-muted/50` semibold total row; one column per month to the last known one; each cell lists ARS and USD figures right-aligned with the kind in muted `text-xs` under them, or "—".
+
+### Inline record form in a row
+
+Used when a row of a card takes a small record of its own (e.g. "Registrar pago" on a Statement in "Últimos resúmenes").
+
+- The row shows its state on a muted meta line with an icon and text (`CircleDashed` "Sin pagar", `CircleDot` "Pago parcial", `CircleCheck` "Pagado", icons `text-primary` once recorded) and a ghost compact action on the right that names the result ("Registrar pago", "Editar pago") with an `aria-label` naming the row.
+- The action unfolds a labelled form inside the row (`aria-label`), `h-10` fields two per line from `sm`. When the row knows the figure a choice implies (a full payment is what the Statement asks for), choosing it fills the fields with that figure, a new record starts from it, and one muted `text-xs` line under the fields says it ("El resumen pide $ 96.800,50 y US$ 1,99."); choosing the other value leaves the fields for the User. A choice between two values is a segmented control: a `bg-muted p-1 h-10` track with two radio labels, the chosen one on `bg-card` (`shadow-xs`, hairline ring in dark), focus ring on the label.
+- Buttons: primary "Guardar …" and ghost "Cancelar" right-aligned; when a record exists, a ghost destructive "Borrar …" on the left that confirms inline: the first press turns it into a `variant="destructive"` "Sí, borrar …", the second removes. Stacked full-width below `sm`, primary on top.
+- Errors inline (`role="alert"` block, `aria-invalid` on the fields concerned, focus moved there); a failed save keeps the form open. On success the form closes and the row and the figures it affects update in place.
+
 ### Lists of records (gastos)
 
 - Rows, not stacked cards: one surface containing the list, rows separated by hairlines, `py-3`, hover `bg-muted/50`.

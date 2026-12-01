@@ -823,6 +823,7 @@ export function StatementImportReview({ statementImportId, viewerId }: { stateme
           <UndoImportDialog
             label="Deshacer importación"
             expenseCount={statementImport.summary?.expenseCount ?? 0}
+            hasPayment={statementImport.hasPayment}
             onUndo={undo}
           />
         </div>
